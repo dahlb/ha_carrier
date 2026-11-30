@@ -1,24 +1,46 @@
-name: "Lint"
+name: Lint
+
 on:
+  pull_request:
   push:
     branches:
-      - "main"
-  pull_request:
-    branches:
-      - "main"
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-  ruff:
-    name: "Ruff"
-    runs-on: "ubuntu-latest"
+  linters:
+    name: Run Linters
+    runs-on: ubuntu-latest
     steps:
-        - name: "Checkout the repository"
-          uses: "actions/checkout@v6"
-        - name: "Set up Python"
-          uses: actions/setup-python@v6.2.0
-          with:
-            python-version: "3.13"
-            cache: "pip"
-        - name: "Install requirements"
-          run: python3 -m pip install -r requirements.txt
-        - name: "Run"
-          run: python3 -m ruff check .
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Run prek
+        uses: j178/prek-action@v2
+
+  typing:
+    name: Type-check (mypy --strict)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Python 3.14 (with caching)
+        uses: actions/setup-python@v7
+        with:
+          python-version: 3.14
+          cache: 'pip'
+          cache-dependency-path: |
+            pyproject.toml
+
+      - name: Install lint requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install --group lint -e .
+
+      - name: Run mypy
+        # Checks custom_components/ha_carrier with strict = true from pyproject.toml.
+        run: mypy
