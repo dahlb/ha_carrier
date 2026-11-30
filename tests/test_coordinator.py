@@ -1287,6 +1287,27 @@ async def test_debug_logging_dumps_redacted_systems(
 
 
 @pytest.mark.asyncio
+async def test_debug_snapshot_failure_does_not_block_websocket_updates(
+    carrier_api: FakeCarrierApiConnection,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Notify listeners even when debug logging cannot serialize a snapshot."""
+    coordinator = _bare_coordinator(carrier_api)
+    coordinator.systems = [build_carrier_system()]
+    caplog.set_level(logging.DEBUG, logger="custom_components.ha_carrier.coordinator")
+
+    with (
+        patch.object(coordinator, "mapped_system_data", side_effect=TypeError("ABC123")),
+        patch.object(coordinator, "async_update_listeners") as update_listeners,
+    ):
+        await coordinator.updated_callback("{}")
+
+    update_listeners.assert_called_once_with()
+    assert "Unable to serialize Carrier debug snapshot: TypeError" in caplog.text
+    assert "ABC123" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_energy_refresh_reraises_non_auth_failures(
     carrier_api: FakeCarrierApiConnection,
 ) -> None:

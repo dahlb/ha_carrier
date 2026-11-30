@@ -576,12 +576,7 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
                 raise RuntimeError("Carrier API websocket client is not initialized")
             api_websocket.callback_add(self.updated_callback)
             self._websocket_initialized = True
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            for system in self.systems:
-                _LOGGER.debug(
-                    "%s",
-                    async_redact_data(self.mapped_system_data(system), TO_REDACT_MAPPED),
-                )
+        self._log_system_snapshots()
         self.timestamp_all_data = datetime.now(UTC)
         self.timestamp_energy = self.timestamp_all_data
         self._data_flush = False
@@ -818,6 +813,21 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         """
         return [self.mapped_system_data(system) for system in self.systems]
 
+    def _log_system_snapshots(self) -> None:
+        """Log redacted snapshots without interrupting updates on malformed data."""
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+
+        for system in self.systems:
+            try:
+                snapshot = async_redact_data(self.mapped_system_data(system), TO_REDACT_MAPPED)
+            except (AttributeError, KeyError, TypeError, ValueError) as error:
+                _LOGGER.debug(
+                    "Unable to serialize Carrier debug snapshot: %s", type(error).__name__
+                )
+            else:
+                _LOGGER.debug("%s", snapshot)
+
     @staticmethod
     def mapped_system_data(system: System) -> dict[str, Any]:
         """Return a stable mapped representation used for logging payloads.
@@ -866,12 +876,7 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         if is_device_message(message):
             self.timestamp_websocket = datetime.now(UTC)
         _LOGGER.debug("websocket updated system")
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            for system in self.systems:
-                _LOGGER.debug(
-                    "%s",
-                    async_redact_data(self.mapped_system_data(system), TO_REDACT_MAPPED),
-                )
+        self._log_system_snapshots()
         if self._in_post_write_intercept():
             # Re-assert any control field (mode / set point) the cloud reverted
             # back to the intended post-write value. The message is still
