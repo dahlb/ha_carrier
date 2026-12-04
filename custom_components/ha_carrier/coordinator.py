@@ -589,9 +589,11 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         """Refresh energy data while accounting for failures once per cycle.
 
         Energy refresh calls the API once per system, but all systems together
-        are one logical coordinator refresh. A 401 from any system preserves that
-        system's previous energy payload and immediately records one unauthorized
-        failure for the whole cycle. Per-system helper successes use
+        are one logical coordinator refresh. A 401 from any system preserves the
+        previous energy payloads, records one unauthorized failure for the whole
+        cycle, and ends the cycle: every system shares one account token, so the
+        remaining systems would only repeat the same failed token refresh or
+        password login. Per-system helper successes use
         `reset_state_on_success=False` so a later successful system cannot erase
         failure evidence from an earlier system in the same cycle.
 
@@ -618,14 +620,13 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
             except ENERGY_REFRESH_EXCEPTIONS as error:
                 if not is_unauthorized_error(error):
                     raise
-                if not found_unauthorized:
-                    found_unauthorized = True
-                    self.update_interval = timedelta(minutes=1)
-                    if self.resiliency.record_unauthorized(_LOGGER, "energy refresh cycle"):
-                        raise CarrierUnauthorizedError(
-                            "Carrier API repeatedly rejected energy refresh requests."
-                        ) from error
-                continue
+                found_unauthorized = True
+                self.update_interval = timedelta(minutes=1)
+                if self.resiliency.record_unauthorized(_LOGGER, "energy refresh cycle"):
+                    raise CarrierUnauthorizedError(
+                        "Carrier API repeatedly rejected energy refresh requests."
+                    ) from error
+                break
             energy = Energy(raw=energy_response["infinityEnergy"])
             system.energy = energy
         if not found_unauthorized:

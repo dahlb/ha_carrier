@@ -399,8 +399,12 @@ async def test_energy_refresh_records_one_unauthorized_per_cycle(
     coordinator.resiliency = ResiliencyState(unauthorized_threshold=2, transient_threshold=3)
     coordinator.update_interval = None
 
+    call_count = 0
+
     async def fake_retry(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         """Raise unauthorized for every per-system energy request."""
+        nonlocal call_count
+        call_count += 1
         raise CarrierApiAuthError("unauthorized")
 
     with patch(
@@ -412,6 +416,9 @@ async def test_energy_refresh_records_one_unauthorized_per_cycle(
     assert coordinator.resiliency.consecutive_unauthorized == 1
     assert coordinator.update_interval is not None
     assert systems[0].energy is existing_energy
+    # The systems share one account token, so the cycle stops at the first
+    # auth failure instead of repeating the login for every system.
+    assert call_count == 1
 
 
 @pytest.mark.asyncio
