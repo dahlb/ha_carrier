@@ -54,6 +54,13 @@ _LOGGER: logging.Logger = logging.getLogger(__name__)
 # Commands go to Carrier's cloud API, which rate limits; send one at a time.
 PARALLEL_UPDATES = 1
 
+# Unit operational statuses (``odu.opstat`` / ``idu.opstat``) meaning the unit
+# is not running. Carrier keeps a zone's ``conditioning`` at heat or cool while
+# the zone has demand the system cannot act on (e.g. a room above its inactive
+# cooling set point while the system is in heat mode), so the zone alone cannot
+# tell HA whether equipment is actually heating or cooling.
+EQUIPMENT_IDLE_STATUSES: frozenset[str] = frozenset({"off", "idle"})
+
 BASE_SUPPORT_FLAGS: ClimateEntityFeature = (
     ClimateEntityFeature.TURN_ON
     | ClimateEntityFeature.TURN_OFF
@@ -212,6 +219,26 @@ class CarrierClimate(CarrierZoneEntity, ClimateEntity):
             return self._status_zone.current_status_activity_type.value
         return current_activity.type.value
 
+    def _equipment_idle(self) -> bool:
+        """Return whether both the indoor and outdoor units report not running.
+
+        An unreported status (``None``) counts as unknown rather than idle, so
+        systems that do not publish unit operational statuses keep the action
+        derived from the zone's conditioning.
+
+        Returns:
+            True when both unit operational statuses are known and idle.
+        """
+        status = self.carrier_system.status
+        unit_statuses = (
+            status.outdoor_unit_operational_status,
+            status.indoor_unit_operational_status,
+        )
+        return all(
+            isinstance(unit_status, str) and unit_status.lower() in EQUIPMENT_IDLE_STATUSES
+            for unit_status in unit_statuses
+        )
+
     def _update_entity_attrs(self) -> None:
         """Update climate attrs from coordinator data."""
         if self.carrier_system.status.temperature_unit == TemperatureUnits.FAHRENHEIT:
@@ -255,6 +282,12 @@ class CarrierClimate(CarrierZoneEntity, ClimateEntity):
             self._attr_hvac_action = HVACAction.IDLE
         else:
             self._attr_hvac_action = HVACAction.FAN
+
+        if (
+            self._attr_hvac_action in (HVACAction.HEATING, HVACAction.COOLING)
+            and self._equipment_idle()
+        ):
+            self._attr_hvac_action = HVACAction.IDLE
 
         if temperature_unit == UnitOfTemperature.CELSIUS:
             self._attr_target_temperature_step = PRECISION_HALVES
