@@ -7,7 +7,7 @@ from collections.abc import Callable
 import logging
 from typing import Any
 
-from carrier_api import CarrierApiAuthError, CarrierApiConnectionError
+from carrier_api import CarrierApiAuthError, CarrierApiConnectionError, CarrierApiRateLimitError
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
@@ -18,6 +18,7 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_carrier import (
+    SETUP_RATE_LIMIT_MESSAGE,
     _async_websocket_task_done,
     async_migrate_entry,
     async_remove_config_entry_device,
@@ -346,6 +347,83 @@ async def test_setup_entry_maps_first_refresh_errors(
 
     with pytest.raises(expected_error):
         await async_setup_entry(hass, config_entry)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "refresh_error",
+    [
+        pytest.param(
+            _config_entry_not_ready_from(
+                CarrierApiRateLimitError("Carrier token refresh was rate limited")
+            ),
+            id="wrapped-by-first-refresh",
+        ),
+        pytest.param(
+            CarrierApiRateLimitError("Carrier token refresh was rate limited"),
+            id="raised-directly",
+        ),
+    ],
+)
+async def test_setup_entry_maps_rate_limit_to_not_ready(
+    hass: HomeAssistant,
+    patch_carrier_api: FakeCarrierApiConnection,
+    monkeypatch: pytest.MonkeyPatch,
+    refresh_error: Exception,
+) -> None:
+    """Retry setup later, without reauthentication, when Carrier rate limits it.
+
+    The rate limit is chained under an auth error to prove it wins over the
+    unauthorized mapping that would otherwise start reauthentication.
+    """
+    config_entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"username": USERNAME, "password": PASSWORD},
+    )
+    config_entry.add_to_hass(hass)
+    rate_limit_error = (
+        refresh_error.__cause__ if isinstance(refresh_error, ConfigEntryNotReady) else refresh_error
+    )
+    if rate_limit_error is not None:
+        rate_limit_error.__cause__ = CarrierApiAuthError("Login Failed.")
+
+    async def async_first_refresh(self: CarrierDataUpdateCoordinator) -> None:
+        """Raise the configured first-refresh failure."""
+        raise refresh_error
+
+    monkeypatch.setattr(
+        CarrierDataUpdateCoordinator,
+        "async_config_entry_first_refresh",
+        async_first_refresh,
+    )
+
+    with pytest.raises(ConfigEntryNotReady, match=SETUP_RATE_LIMIT_MESSAGE) as raised:
+        await async_setup_entry(hass, config_entry)
+
+    assert raised.value.__cause__ is refresh_error
+
+
+@pytest.mark.asyncio
+async def test_setup_entry_rate_limit_leaves_entry_in_setup_retry(
+    hass: HomeAssistant,
+    patch_carrier_api: FakeCarrierApiConnection,
+) -> None:
+    """Leave a rate-limited entry retrying setup with no reauthentication flow."""
+    patch_carrier_api.load_data_error = CarrierApiRateLimitError(
+        "Carrier token refresh was rate limited"
+    )
+    config_entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"username": USERNAME, "password": PASSWORD},
+    )
+    config_entry.add_to_hass(hass)
+
+    assert not await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert config_entry.reason == SETUP_RATE_LIMIT_MESSAGE
+    assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
 
 
 async def _wait_for_listener_calls(

@@ -37,6 +37,7 @@ from .util import (
     WEBSOCKET_RECOVERABLE_EXCEPTIONS,
     async_create_api_connection,
     async_redact_data,
+    is_rate_limit_error,
     is_unauthorized_error,
 )
 
@@ -52,6 +53,9 @@ WEBSOCKET_RETRY_POLICY = RetryPolicy(
 # `retry_on_unauthorized` is not enforced by `async_call_with_retry` here. Use
 # `async_call_with_retry` with this `WEBSOCKET_RETRY_POLICY` and
 # `max_attempts=None` if websocket reconnections should enforce that flag.
+
+# Setup retry reason shown when Carrier rate limits the initial refresh.
+SETUP_RATE_LIMIT_MESSAGE = "API rate limit exceeded, retrying later"
 
 # How often the websocket loop rechecks coordinator health after an auth failure.
 WEBSOCKET_AUTH_RECOVERY_POLL_SECONDS: float = float(WEBSOCKET_RETRY_MAX_DELAY_SECONDS)
@@ -282,9 +286,18 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntryCarrie
         _LOGGER.debug("Carrier unauthorized during setup", exc_info=error)
         raise ConfigEntryAuthFailed("Carrier API rejected credentials during setup.") from error
     except CarrierApiConnectionError as error:
+        if is_rate_limit_error(error):
+            _LOGGER.debug("Carrier rate limited setup", exc_info=error)
+            raise ConfigEntryNotReady(SETUP_RATE_LIMIT_MESSAGE) from error
         _LOGGER.debug("Carrier connection error during setup", exc_info=error)
         raise ConfigEntryNotReady(error) from error
     except ConfigEntryNotReady as err:
+        # A rate limit says nothing about the credentials, so check it before
+        # the unauthorized mapping and let Home Assistant retry setup later
+        # instead of starting reauthentication.
+        if is_rate_limit_error(err):
+            _LOGGER.debug("Carrier rate limited the initial setup refresh", exc_info=err)
+            raise ConfigEntryNotReady(SETUP_RATE_LIMIT_MESSAGE) from err
         if is_unauthorized_error(err):
             _LOGGER.debug(
                 "Carrier authentication failed during initial setup refresh", exc_info=err
