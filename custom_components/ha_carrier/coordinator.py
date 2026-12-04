@@ -34,9 +34,11 @@ from .const import (
     DEFAULT_FULL_REFRESH_INTERVAL_MINUTES,
     DEFAULT_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
+    FAILED_REFRESH_RETRY_INTERVAL_MINUTES,
     MAX_REFRESH_ATTEMPTS,
     MAX_WRITE_ATTEMPTS,
     POST_WRITE_INTERCEPT_WINDOW_MINUTES,
+    RATE_LIMIT_RETRY_INTERVAL_MINUTES,
     REFRESH_RETRY_BASE_DELAY_SECONDS,
     REFRESH_RETRY_MAX_DELAY_SECONDS,
     RETRY_JITTER_FRACTION,
@@ -52,6 +54,7 @@ from .util import (
     RECOVERABLE_REFRESH_EXCEPTIONS,
     RECOVERABLE_WRITE_COMMUNICATION_EXCEPTIONS,
     async_redact_data,
+    is_rate_limit_error,
     is_retryable_error,
     is_unauthorized_error,
 )
@@ -427,7 +430,8 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         and retryable failures that have not yet crossed their shared thresholds
         return the last known data (once an initial refresh has succeeded), so
         entities stay available through short Carrier blips while the coordinator
-        retries on a one-minute cadence. Escalated or untracked failures raise
+        retries on a one-minute cadence, or a five-minute cadence when Carrier
+        rate limits the account. Escalated or untracked failures raise
         `UpdateFailed`, which marks entities unavailable and lets Home Assistant
         retry later.
 
@@ -466,13 +470,22 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
             return self._system_snapshots()
         except CarrierUnauthorizedError as error:
             self._data_flush = True
-            self.update_interval = timedelta(minutes=1)
+            self.update_interval = timedelta(minutes=FAILED_REFRESH_RETRY_INTERVAL_MINUTES)
             raise ConfigEntryAuthFailed(
                 "Carrier API rejected credentials; reauthentication required."
             ) from error
         except RECOVERABLE_REFRESH_EXCEPTIONS as error:
             self._data_flush = True
-            self.update_interval = timedelta(minutes=1)
+            if is_rate_limit_error(error):
+                # Retrying every minute keeps Carrier's rate limit in place.
+                _LOGGER.debug(
+                    "Carrier %s was rate limited; retrying in %s minutes",
+                    refresh_context,
+                    RATE_LIMIT_RETRY_INTERVAL_MINUTES,
+                )
+                self.update_interval = timedelta(minutes=RATE_LIMIT_RETRY_INTERVAL_MINUTES)
+            else:
+                self.update_interval = timedelta(minutes=FAILED_REFRESH_RETRY_INTERVAL_MINUTES)
             if self.data is not None and self._failure_within_threshold(error):
                 # Keep entities available on the last known data until the
                 # shared resiliency thresholds escalate the failure to an outage.
@@ -621,7 +634,7 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
                 if not is_unauthorized_error(error):
                     raise
                 found_unauthorized = True
-                self.update_interval = timedelta(minutes=1)
+                self.update_interval = timedelta(minutes=FAILED_REFRESH_RETRY_INTERVAL_MINUTES)
                 if self.resiliency.record_unauthorized(_LOGGER, "energy refresh cycle"):
                     raise CarrierUnauthorizedError(
                         "Carrier API repeatedly rejected energy refresh requests."

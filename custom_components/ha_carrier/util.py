@@ -12,6 +12,7 @@ from carrier_api import (
     CarrierApiConnectionError,
     CarrierApiError,
     CarrierApiGraphqlError,
+    CarrierApiRateLimitError,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -233,6 +234,20 @@ def is_retryable_error(error: BaseException) -> bool:
     """
     return any(
         isinstance(current, RETRYABLE_EXCEPTIONS) for current in _iter_exception_chain(error)
+    )
+
+
+def is_rate_limit_error(error: BaseException) -> bool:
+    """Return True if any exception in the chain reports Carrier rate limiting.
+
+    Args:
+        error: Exception raised by the Carrier client or transport.
+
+    Returns:
+        bool: True when the error or one of its causes is a rate limit.
+    """
+    return any(
+        isinstance(current, CarrierApiRateLimitError) for current in _iter_exception_chain(error)
     )
 
 

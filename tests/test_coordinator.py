@@ -16,6 +16,7 @@ from carrier_api import (
     CarrierApiConnectionError,
     CarrierApiError,
     CarrierApiGraphqlError,
+    CarrierApiRateLimitError,
 )
 from carrier_api.api_websocket_data_updater import WebsocketDataUpdater
 from homeassistant.core import HomeAssistant
@@ -287,16 +288,18 @@ async def test_update_data_keeps_plain_unauthorized_server_error_retryable() -> 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("error", "consecutive_unauthorized", "consecutive_transient"),
+    ("error", "consecutive_unauthorized", "consecutive_transient", "retry_minutes"),
     [
-        (CarrierApiAuthError("unauthorized"), 1, 0),
-        (CarrierApiConnectionError("gateway timeout"), 0, 4),
+        (CarrierApiAuthError("unauthorized"), 1, 0, 1),
+        (CarrierApiConnectionError("gateway timeout"), 0, 4, 1),
+        (CarrierApiRateLimitError("rate limited"), 0, 4, 5),
     ],
 )
 async def test_update_data_keeps_last_data_below_outage_threshold(
     error: BaseException,
     consecutive_unauthorized: int,
     consecutive_transient: int,
+    retry_minutes: int,
 ) -> None:
     """Keep entities available on last known data until failures escalate."""
     coordinator = CarrierDataUpdateCoordinator.__new__(CarrierDataUpdateCoordinator)
@@ -318,7 +321,7 @@ async def test_update_data_keeps_last_data_below_outage_threshold(
 
     assert result == [CarrierDataUpdateCoordinator.mapped_system_data(system)]
     assert coordinator._data_flush is True
-    assert coordinator.update_interval == timedelta(minutes=1)
+    assert coordinator.update_interval == timedelta(minutes=retry_minutes)
 
 
 @pytest.mark.asyncio

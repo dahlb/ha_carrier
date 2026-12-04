@@ -12,6 +12,7 @@ from carrier_api import (
     CarrierApiConnectionError,
     CarrierApiError,
     CarrierApiGraphqlError,
+    CarrierApiRateLimitError,
     CarrierApiTokenRefreshError,
     CarrierApiWebsocketError,
 )
@@ -23,6 +24,7 @@ from custom_components.ha_carrier.util import (
     TRANSIENT_TRANSPORT_EXCEPTIONS,
     async_get_carrier_identity_id,
     async_redact_data,
+    is_rate_limit_error,
     is_retryable_error,
     is_transient_transport_error,
     is_unauthorized_error,
@@ -126,6 +128,22 @@ def test_transport_errors_remain_retryable() -> None:
     assert is_retryable_error(CarrierApiConnectionError("boom")) is True
     assert is_retryable_error(CarrierApiTokenRefreshError("boom")) is True
     assert is_retryable_error(CarrierApiWebsocketError("boom")) is True
+
+
+def test_rate_limit_errors_are_classified() -> None:
+    """Recognize Carrier rate limiting directly or anywhere in the cause chain."""
+    rate_limited = CarrierApiRateLimitError("rate limited")
+    try:
+        raise CarrierApiConnectionError("energy refresh failed") from rate_limited
+    except CarrierApiConnectionError as error:
+        chained = error
+
+    assert is_rate_limit_error(rate_limited) is True
+    assert is_rate_limit_error(chained) is True
+    assert is_retryable_error(rate_limited) is True
+    assert is_unauthorized_error(rate_limited) is False
+    assert is_rate_limit_error(CarrierApiTokenRefreshError("boom")) is False
+    assert is_rate_limit_error(CarrierApiAuthError("denied")) is False
 
 
 def test_auth_errors_are_not_retryable() -> None:

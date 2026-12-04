@@ -15,7 +15,7 @@
   ],
   "quality_scale": "platinum",
   "requirements": [
-    "carrier-api==3.12.1"
+    "carrier-api==3.13.0"
   ],
   "version": "3.2.2"
 }

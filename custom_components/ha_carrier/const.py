@@ -85,6 +85,11 @@ WRITE_RETRY_MAX_DELAY_SECONDS: float = 4.0
 REFRESH_RETRY_BASE_DELAY_SECONDS: float = 1.0
 REFRESH_RETRY_MAX_DELAY_SECONDS: float = 4.0
 MAX_REFRESH_ATTEMPTS: int = 2
+# Poll cadence while a refresh is failing below the outage threshold.
+FAILED_REFRESH_RETRY_INTERVAL_MINUTES: int = 1
+# Carrier's identity provider throttles token refreshes and logins for a while,
+# so retrying every minute only extends the rate-limit window (issue #502).
+RATE_LIMIT_RETRY_INTERVAL_MINUTES: int = 5
 
 # Config flow error keys
 ERROR_AUTH: str = "invalid_auth"

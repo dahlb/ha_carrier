@@ -23,7 +23,7 @@ from math import ceil, log2
 import random
 
 from .exceptions import CarrierUnauthorizedError
-from .util import is_retryable_error, is_unauthorized_error
+from .util import is_rate_limit_error, is_retryable_error, is_unauthorized_error
 
 
 @dataclass(frozen=True)
@@ -225,7 +225,9 @@ async def async_call_with_retry[T](
     short-lived, such as a rejected GraphQL operation. They retry with
     exponential backoff until the policy's attempt limit is reached or the
     shared transient threshold escalates, in which case the original error is
-    raised.
+    raised. Rate-limit errors count as transient but are never retried in
+    place: a retry seconds later lands in the same rate-limit window, so they
+    propagate for the caller to retry on a longer cadence.
 
     A successful call normally resets all shared resiliency state. Callers set
     `reset_state_on_success=False` only when one logical operation is made from
@@ -279,7 +281,7 @@ async def async_call_with_retry[T](
                 raise
             if is_retryable_error(error):
                 escalated = state.record_transient(logger, operation_name, error)
-                if escalated:
+                if escalated or is_rate_limit_error(error):
                     raise
                 if policy.max_attempts is not None and attempt + 1 >= policy.max_attempts:
                     raise
