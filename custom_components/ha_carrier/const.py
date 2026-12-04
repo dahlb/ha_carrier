@@ -87,6 +87,13 @@ REFRESH_RETRY_MAX_DELAY_SECONDS: float = 4.0
 MAX_REFRESH_ATTEMPTS: int = 2
 # Poll cadence while a refresh is failing below the outage threshold.
 FAILED_REFRESH_RETRY_INTERVAL_MINUTES: int = 1
+# Poll cadence after each consecutive unauthorized refresh, indexed by failure
+# count (the last value repeats). Carrier's password login sometimes refuses a
+# correct password for a few minutes, typically when the ~6 hour refresh token
+# expires. Spacing the retries out means that with UNAUTHORIZED_RETRY_THRESHOLD
+# failures, reauthentication starts about 30 minutes after the first rejection
+# instead of 2, while the websocket keeps entities live.
+UNAUTHORIZED_RETRY_INTERVALS_MINUTES: tuple[int, ...] = (5, 25)
 # Carrier's identity provider throttles token refreshes and logins for a while,
 # so retrying every minute only extends the rate-limit window (issue #502).
 RATE_LIMIT_RETRY_INTERVAL_MINUTES: int = 5

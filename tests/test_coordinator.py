@@ -29,6 +29,7 @@ from custom_components.ha_carrier.const import (
     DEFAULT_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
     TRANSIENT_FAILURE_THRESHOLD,
+    UNAUTHORIZED_RETRY_INTERVALS_MINUTES,
     UNAUTHORIZED_RETRY_THRESHOLD,
 )
 from custom_components.ha_carrier.coordinator import (
@@ -290,7 +291,8 @@ async def test_update_data_keeps_plain_unauthorized_server_error_retryable() -> 
 @pytest.mark.parametrize(
     ("error", "consecutive_unauthorized", "consecutive_transient", "retry_minutes"),
     [
-        (CarrierApiAuthError("unauthorized"), 1, 0, 1),
+        (CarrierApiAuthError("unauthorized"), 1, 0, 5),
+        (CarrierApiAuthError("unauthorized"), 2, 0, 25),
         (CarrierApiConnectionError("gateway timeout"), 0, 4, 1),
         (CarrierApiRateLimitError("rate limited"), 0, 4, 5),
     ],
@@ -1069,6 +1071,45 @@ async def test_energy_refresh_escalates_after_threshold(
         pytest.raises(CarrierUnauthorizedError),
     ):
         await coordinator._async_energy_refresh()
+
+
+@pytest.mark.asyncio
+async def test_energy_refresh_spaces_out_unauthorized_retries(
+    carrier_api: FakeCarrierApiConnection,
+) -> None:
+    """Back off between refused logins so reauth waits about half an hour.
+
+    Carrier's login sometimes refuses a correct password for a few minutes,
+    for example when the refresh token expires. Retrying every minute turned
+    that into a reauthentication prompt within two minutes.
+    """
+    coordinator = CarrierDataUpdateCoordinator.__new__(CarrierDataUpdateCoordinator)
+    coordinator.systems = [build_carrier_system()]
+    _set_coordinator_api_connection(coordinator, carrier_api)
+    coordinator.resiliency = ResiliencyState(
+        unauthorized_threshold=UNAUTHORIZED_RETRY_THRESHOLD, transient_threshold=3
+    )
+    coordinator.update_interval = None
+
+    async def fake_retry(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        """Raise the refused login reported by Carrier."""
+        raise CarrierApiAuthError("Carrier assistedLogin failed: Login Failed.")
+
+    intervals: list[timedelta | None] = []
+    with patch(
+        "custom_components.ha_carrier.coordinator.async_call_with_retry",
+        fake_retry,
+    ):
+        for _ in range(UNAUTHORIZED_RETRY_THRESHOLD - 1):
+            await coordinator._async_energy_refresh()
+            intervals.append(coordinator.update_interval)
+        with pytest.raises(CarrierUnauthorizedError):
+            await coordinator._async_energy_refresh()
+
+    assert intervals == [
+        timedelta(minutes=minutes) for minutes in UNAUTHORIZED_RETRY_INTERVALS_MINUTES
+    ]
+    assert sum(UNAUTHORIZED_RETRY_INTERVALS_MINUTES) >= 30
 
 
 @pytest.mark.asyncio
