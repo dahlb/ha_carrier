@@ -19,6 +19,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
+from .climate_compat import NativeClimateCompat
 from .const import DOMAIN
 from .coordinator import CarrierDataUpdateCoordinator
 
@@ -58,7 +59,9 @@ def build_entry_level_entities(
     return [EntryLevelThermostat(coordinator, system.serial, zone.index) for zone in system.zones]
 
 
-class EntryLevelThermostat(CoordinatorEntity[CarrierDataUpdateCoordinator], ClimateEntity):
+class EntryLevelThermostat(
+    CoordinatorEntity[CarrierDataUpdateCoordinator], NativeClimateCompat, ClimateEntity
+):
     """Climate entity controlling one Carrier entry-level thermostat zone."""
 
     _attr_has_entity_name = True
