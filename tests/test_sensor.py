@@ -87,6 +87,31 @@ async def test_energy_sensors_use_carrier_api_energy_helpers(
 
 
 @pytest.mark.asyncio
+async def test_gas_energy_sensors_convert_kbtu_to_kwh(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Report Carrier's kBTU gas energy totals in kWh."""
+    carrier_api.systems = [build_carrier_system()]
+
+    await setup_integration()
+
+    # The fixture reports 300, 4 and 40 kBTU of gas for the year, day and month.
+    expected_kbtu = {
+        "abc123_gas_energy_year_to_date": 300,
+        "abc123_gas_energy_yesterday": 4,
+        "abc123_gas_energy_last_month": 40,
+    }
+    for unique_id, kbtu in expected_kbtu.items():
+        state = hass.states.get(entity_id_for_unique_id(hass, "sensor", unique_id))
+
+        assert state is not None
+        assert state.attributes["unit_of_measurement"] == "kWh"
+        assert float(state.state) == pytest.approx(kbtu * 0.29307107)
+
+
+@pytest.mark.asyncio
 async def test_energy_sensor_names_use_carrier_api_metric_labels_with_stable_unique_ids(
     hass: HomeAssistant,
     setup_integration: Callable[..., Any],
@@ -388,8 +413,9 @@ async def test_propane_sensor_goes_unavailable_without_gas_usage(
 @pytest.mark.parametrize(
     ("gas_unit", "expected_state"),
     [
-        # 300 kBTU reported; gjoule values are hundredths of a gigajoule.
-        ("gjoule", str(round(300 / 100 * 25.5, 2))),
+        # Carrier reports 300 kBTU whatever gas unit the thermostat displays.
+        ("therm", str(300 / 100 * 2.8328611898017)),
+        ("gjoule", str(300 / 947.8171203 * 25.5)),
         ("unknown", STATE_UNAVAILABLE),
     ],
 )
@@ -400,7 +426,7 @@ async def test_gas_usage_sensor_converts_or_rejects_each_gas_unit(
     gas_unit: str,
     expected_state: str,
 ) -> None:
-    """Convert gigajoules to cubic meters and refuse an unknown gas unit."""
+    """Convert Carrier's kBTU gas total to cubic meters and refuse an unknown gas unit."""
     carrier_api.systems[0].config.gas_unit = gas_unit
     await setup_integration()
 

@@ -40,6 +40,13 @@ _LOGGER: logging.Logger = logging.getLogger(__name__)
 # never call Carrier and need no limit.
 PARALLEL_UPDATES = 0
 
+# Carrier reports gas usage in kBTU, whatever gas unit the thermostat displays,
+# even though the API field is named ``gasKwh``.
+KBTU_PER_GIGAJOULE = 947.8171203
+KWH_PER_KBTU = 0.29307107
+# FortisBC: one gigajoule of natural gas is about 25.5 cubic meters.
+CUBIC_METERS_PER_GIGAJOULE = 25.5
+
 
 def start_of_yesterday() -> datetime:
     """Return local midnight at the start of yesterday.
@@ -64,6 +71,24 @@ def start_of_last_month() -> datetime:
     """
     first_of_this_month = dt_util.now().date().replace(day=1)
     return dt_util.start_of_local_day((first_of_this_month - timedelta(days=1)).replace(day=1))
+
+
+def energy_kwh(value: float | None, metric: EnergyUsageMetric) -> float | None:
+    """Return a Carrier energy value in kilowatt-hours.
+
+    Carrier reports electric metrics in kWh but gas in kBTU, so only gas needs
+    converting.
+
+    Args:
+        value: Energy value as Carrier reported it, or None when missing.
+        metric: Carrier API energy metric the value belongs to.
+
+    Returns:
+        float | None: Energy in kWh, or None when Carrier reported no value.
+    """
+    if value is None or metric != EnergyUsageMetric.GAS:
+        return value
+    return value * KWH_PER_KBTU
 
 
 def _outdoor_unit(system: System) -> StatusUnit | None:
@@ -572,10 +597,8 @@ class GasMeasurementSensor(CarrierSensor):
                 # /100 to therms then * to convert from therms to cubic meters
                 value = value / 100 * 2.8328611898017
             case "gjoule":
-                # /100 to gjoules (because carrier keeps it an integer in the api
-                # response even though it is a float) then * to convert from gjoules
-                # to cubic meters
-                value = value / 100 * 25.5
+                # kBTU to gigajoules, then gigajoules to cubic meters
+                value = value / KBTU_PER_GIGAJOULE * CUBIC_METERS_PER_GIGAJOULE
             case _:
                 self._attr_available = False
                 return
@@ -656,7 +679,10 @@ class YearlyEnergyMeasurementSensor(CarrierSensor):
 
     def _update_entity_attrs(self) -> None:
         """Update yearly energy attrs from coordinator data."""
-        value = self.carrier_system.energy.value_for_period_metric(EnergyPeriod.YEAR_1, self.metric)
+        value = energy_kwh(
+            self.carrier_system.energy.value_for_period_metric(EnergyPeriod.YEAR_1, self.metric),
+            self.metric,
+        )
         self._attr_native_value = value
         self._attr_available = value is not None
 
@@ -694,7 +720,10 @@ class DailyEnergyMeasurementSensor(CarrierSensor):
 
     def _update_entity_attrs(self) -> None:
         """Update daily energy attrs from coordinator data."""
-        value = self.carrier_system.energy.value_for_period_metric(EnergyPeriod.DAY_1, self.metric)
+        value = energy_kwh(
+            self.carrier_system.energy.value_for_period_metric(EnergyPeriod.DAY_1, self.metric),
+            self.metric,
+        )
         self._attr_native_value = value
         # A TOTAL sensor without last_reset makes every day-to-day drop count as
         # negative consumption in long-term statistics.
@@ -735,8 +764,9 @@ class MonthlyEnergyMeasurementSensor(CarrierSensor):
 
     def _update_entity_attrs(self) -> None:
         """Update monthly energy attrs from coordinator data."""
-        value = self.carrier_system.energy.value_for_period_metric(
-            EnergyPeriod.MONTH_1, self.metric
+        value = energy_kwh(
+            self.carrier_system.energy.value_for_period_metric(EnergyPeriod.MONTH_1, self.metric),
+            self.metric,
         )
         self._attr_native_value = value
         self._attr_last_reset = start_of_last_month()
