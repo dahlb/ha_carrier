@@ -215,6 +215,8 @@ async def test_climate_platform_maps_hvac_modes_and_actions(
     system.config.mode = carrier_mode
     system.status.zones[0].conditioning = conditioning
     system.status.zones[0].fan = fan
+    # Equipment is running, so the action follows the zone's conditioning.
+    system.status.outdoor_unit_operational_status = "100"
 
     await setup_integration()
 
@@ -701,6 +703,49 @@ async def test_climate_reports_idle_when_the_fan_is_off(
     system.config.mode = carrier_mode
     system.status.zones[0].conditioning = conditioning
     system.status.zones[0].fan = fan
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, CLIMATE_DOMAIN, ZONE_1))
+
+    assert state is not None
+    assert state.attributes["hvac_action"] == expected_action
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("carrier_mode", "conditioning", "odu_status", "idu_status", "expected_action"),
+    [
+        # Issue #501: zone has cool demand in heat mode but nothing is running.
+        ("heat", "cooling", "off", "off", "idle"),
+        ("heat", "gasheat", "off", "off", "idle"),
+        ("auto", "cooling", "idle", "idle", "idle"),
+        ("auto", "heating", "OFF", "Idle", "idle"),
+        # Either unit running keeps the conditioning-derived action.
+        ("cool", "cooling", "100", "off", "cooling"),
+        ("heat", "hpheat", "on", "off", "heating"),
+        ("heat", "gasheat", "off", "on", "heating"),
+        # Unreported statuses are unknown, not idle.
+        ("cool", "cooling", None, None, "cooling"),
+        ("heat", "gasheat", "off", None, "heating"),
+    ],
+)
+async def test_climate_reports_idle_when_both_units_are_off(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    carrier_mode: str,
+    conditioning: str,
+    odu_status: str | None,
+    idu_status: str | None,
+    expected_action: str,
+) -> None:
+    """Report idle instead of heating/cooling when neither unit is running."""
+    system = carrier_api.systems[0]
+    system.config.mode = carrier_mode
+    system.status.zones[0].conditioning = conditioning
+    system.status.zones[0].fan = FanModes.OFF
+    system.status.outdoor_unit_operational_status = odu_status
+    system.status.indoor_unit_operational_status = idu_status
     await setup_integration()
 
     state = hass.states.get(entity_id_for_unique_id(hass, CLIMATE_DOMAIN, ZONE_1))
