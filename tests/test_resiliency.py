@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import logging
 
-from carrier_api import CarrierApiAuthError, CarrierApiConnectionError, CarrierApiGraphqlError
+from carrier_api import (
+    CarrierApiAuthError,
+    CarrierApiConnectionError,
+    CarrierApiGraphqlError,
+    CarrierApiRateLimitError,
+)
 import pytest
 
 from custom_components.ha_carrier.exceptions import CarrierUnauthorizedError
@@ -258,3 +263,33 @@ async def test_transient_escalation_and_non_retryable_errors_are_reraised() -> N
             operation_name="read",
             logger=logging.getLogger(__name__),
         )
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_error_is_counted_but_not_retried_in_place(
+    retry_policy: RetryPolicy,
+) -> None:
+    """Propagate rate limits at once so the caller can wait longer to retry."""
+    state = ResiliencyState(unauthorized_threshold=3, transient_threshold=3)
+    attempts = 0
+    rate_limited = CarrierApiRateLimitError("rate limited")
+
+    async def operation() -> str:
+        """Always report a rate limit."""
+        nonlocal attempts
+        attempts += 1
+        raise rate_limited
+
+    with pytest.raises(CarrierApiRateLimitError) as error:
+        await async_call_with_retry(
+            operation,
+            policy=retry_policy,
+            state=state,
+            operation_name="test operation",
+            logger=logging.getLogger(__name__),
+        )
+
+    assert error.value is rate_limited
+    assert attempts == 1
+    assert state.consecutive_transient == 1
+    assert state.consecutive_unauthorized == 0

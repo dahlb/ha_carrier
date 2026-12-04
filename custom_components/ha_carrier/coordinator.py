@@ -34,9 +34,11 @@ from .const import (
     DEFAULT_FULL_REFRESH_INTERVAL_MINUTES,
     DEFAULT_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
+    FAILED_REFRESH_RETRY_INTERVAL_MINUTES,
     MAX_REFRESH_ATTEMPTS,
     MAX_WRITE_ATTEMPTS,
     POST_WRITE_INTERCEPT_WINDOW_MINUTES,
+    RATE_LIMIT_RETRY_INTERVAL_MINUTES,
     REFRESH_RETRY_BASE_DELAY_SECONDS,
     REFRESH_RETRY_MAX_DELAY_SECONDS,
     RETRY_JITTER_FRACTION,
@@ -52,6 +54,7 @@ from .util import (
     RECOVERABLE_REFRESH_EXCEPTIONS,
     RECOVERABLE_WRITE_COMMUNICATION_EXCEPTIONS,
     async_redact_data,
+    is_rate_limit_error,
     is_retryable_error,
     is_unauthorized_error,
 )
@@ -427,7 +430,8 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         and retryable failures that have not yet crossed their shared thresholds
         return the last known data (once an initial refresh has succeeded), so
         entities stay available through short Carrier blips while the coordinator
-        retries on a one-minute cadence. Escalated or untracked failures raise
+        retries on a one-minute cadence, or a five-minute cadence when Carrier
+        rate limits the account. Escalated or untracked failures raise
         `UpdateFailed`, which marks entities unavailable and lets Home Assistant
         retry later.
 
@@ -466,13 +470,22 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
             return self._system_snapshots()
         except CarrierUnauthorizedError as error:
             self._data_flush = True
-            self.update_interval = timedelta(minutes=1)
+            self.update_interval = timedelta(minutes=FAILED_REFRESH_RETRY_INTERVAL_MINUTES)
             raise ConfigEntryAuthFailed(
                 "Carrier API rejected credentials; reauthentication required."
             ) from error
         except RECOVERABLE_REFRESH_EXCEPTIONS as error:
             self._data_flush = True
-            self.update_interval = timedelta(minutes=1)
+            if is_rate_limit_error(error):
+                # Retrying every minute keeps Carrier's rate limit in place.
+                _LOGGER.debug(
+                    "Carrier %s was rate limited; retrying in %s minutes",
+                    refresh_context,
+                    RATE_LIMIT_RETRY_INTERVAL_MINUTES,
+                )
+                self.update_interval = timedelta(minutes=RATE_LIMIT_RETRY_INTERVAL_MINUTES)
+            else:
+                self.update_interval = timedelta(minutes=FAILED_REFRESH_RETRY_INTERVAL_MINUTES)
             if self.data is not None and self._failure_within_threshold(error):
                 # Keep entities available on the last known data until the
                 # shared resiliency thresholds escalate the failure to an outage.
@@ -589,9 +602,11 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         """Refresh energy data while accounting for failures once per cycle.
 
         Energy refresh calls the API once per system, but all systems together
-        are one logical coordinator refresh. A 401 from any system preserves that
-        system's previous energy payload and immediately records one unauthorized
-        failure for the whole cycle. Per-system helper successes use
+        are one logical coordinator refresh. A 401 from any system preserves the
+        previous energy payloads, records one unauthorized failure for the whole
+        cycle, and ends the cycle: every system shares one account token, so the
+        remaining systems would only repeat the same failed token refresh or
+        password login. Per-system helper successes use
         `reset_state_on_success=False` so a later successful system cannot erase
         failure evidence from an earlier system in the same cycle.
 
@@ -618,14 +633,13 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
             except ENERGY_REFRESH_EXCEPTIONS as error:
                 if not is_unauthorized_error(error):
                     raise
-                if not found_unauthorized:
-                    found_unauthorized = True
-                    self.update_interval = timedelta(minutes=1)
-                    if self.resiliency.record_unauthorized(_LOGGER, "energy refresh cycle"):
-                        raise CarrierUnauthorizedError(
-                            "Carrier API repeatedly rejected energy refresh requests."
-                        ) from error
-                continue
+                found_unauthorized = True
+                self.update_interval = timedelta(minutes=FAILED_REFRESH_RETRY_INTERVAL_MINUTES)
+                if self.resiliency.record_unauthorized(_LOGGER, "energy refresh cycle"):
+                    raise CarrierUnauthorizedError(
+                        "Carrier API repeatedly rejected energy refresh requests."
+                    ) from error
+                break
             energy = Energy(raw=energy_response["infinityEnergy"])
             system.energy = energy
         if not found_unauthorized:
