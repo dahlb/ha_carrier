@@ -4,7 +4,7 @@
 
 | Name                                                    |    Stmts |     Miss |   Branch |   BrPart |   Cover |   Missing |
 |-------------------------------------------------------- | -------: | -------: | -------: | -------: | ------: | --------: |
-| custom\_components/ha\_carrier/\_\_init\_\_.py          |      154 |        2 |       36 |        2 |     98% |  221, 417 |
+| custom\_components/ha\_carrier/\_\_init\_\_.py          |      161 |        2 |       40 |        2 |     98% |  225, 430 |
 | custom\_components/ha\_carrier/binary\_sensor.py        |       84 |        0 |        8 |        0 |    100% |           |
 | custom\_components/ha\_carrier/climate.py               |      307 |        0 |      108 |        0 |    100% |           |
 | custom\_components/ha\_carrier/config\_flow.py          |      119 |        1 |       36 |        2 |     98% |223, 275-\>304 |
@@ -20,7 +20,7 @@
 | custom\_components/ha\_carrier/sensor.py                |      376 |        0 |       62 |        0 |    100% |           |
 | custom\_components/ha\_carrier/services.py              |       24 |        0 |        0 |        0 |    100% |           |
 | custom\_components/ha\_carrier/util.py                  |       75 |        0 |       34 |        0 |    100% |           |
-| **TOTAL**                                               | **2133** |    **6** |  **600** |   **14** | **99%** |           |
+| **TOTAL**                                               | **2140** |    **6** |  **604** |   **14** | **99%** |           |
 
 
 ## Setup coverage badge
