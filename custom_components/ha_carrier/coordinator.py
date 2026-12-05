@@ -44,6 +44,7 @@ from .const import (
     RETRY_JITTER_FRACTION,
     TO_REDACT_MAPPED,
     TRANSIENT_FAILURE_THRESHOLD,
+    UNAUTHORIZED_RETRY_INTERVALS_MINUTES,
     UNAUTHORIZED_RETRY_THRESHOLD,
     WRITE_RETRY_BASE_DELAY_SECONDS,
     WRITE_RETRY_MAX_DELAY_SECONDS,
@@ -430,8 +431,9 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         and retryable failures that have not yet crossed their shared thresholds
         return the last known data (once an initial refresh has succeeded), so
         entities stay available through short Carrier blips while the coordinator
-        retries on a one-minute cadence, or a five-minute cadence when Carrier
-        rate limits the account. Escalated or untracked failures raise
+        retries on a one-minute cadence, a five-minute cadence when Carrier
+        rate limits the account, or a growing cadence after unauthorized
+        failures (see ``_unauthorized_retry_interval``). Escalated or untracked failures raise
         `UpdateFailed`, which marks entities unavailable and lets Home Assistant
         retry later.
 
@@ -484,6 +486,8 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
                     RATE_LIMIT_RETRY_INTERVAL_MINUTES,
                 )
                 self.update_interval = timedelta(minutes=RATE_LIMIT_RETRY_INTERVAL_MINUTES)
+            elif is_unauthorized_error(error):
+                self.update_interval = self._unauthorized_retry_interval()
             else:
                 self.update_interval = timedelta(minutes=FAILED_REFRESH_RETRY_INTERVAL_MINUTES)
             if self.data is not None and self._failure_within_threshold(error):
@@ -510,6 +514,21 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
             raise UpdateFailed(
                 f"Unexpected error during Carrier {refresh_context}: {error}"
             ) from error
+
+    def _unauthorized_retry_interval(self) -> timedelta:
+        """Return how long to wait before retrying after an unauthorized refresh.
+
+        A refused login is often Carrier's identity provider failing briefly,
+        not a changed password, so each consecutive failure waits longer
+        (``UNAUTHORIZED_RETRY_INTERVALS_MINUTES``). That spreads the attempts
+        before reauthentication over about half an hour instead of minutes.
+
+        Returns:
+            timedelta: Poll interval for the next refresh attempt.
+        """
+        failures = max(self.resiliency.consecutive_unauthorized, 1)
+        index = min(failures, len(UNAUTHORIZED_RETRY_INTERVALS_MINUTES)) - 1
+        return timedelta(minutes=UNAUTHORIZED_RETRY_INTERVALS_MINUTES[index])
 
     def _failure_within_threshold(self, error: BaseException) -> bool:
         """Return True when a refresh failure has not yet escalated to an outage.
@@ -634,11 +653,11 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
                 if not is_unauthorized_error(error):
                     raise
                 found_unauthorized = True
-                self.update_interval = timedelta(minutes=FAILED_REFRESH_RETRY_INTERVAL_MINUTES)
                 if self.resiliency.record_unauthorized(_LOGGER, "energy refresh cycle"):
                     raise CarrierUnauthorizedError(
                         "Carrier API repeatedly rejected energy refresh requests."
                     ) from error
+                self.update_interval = self._unauthorized_retry_interval()
                 break
             energy = Energy(raw=energy_response["infinityEnergy"])
             system.energy = energy
