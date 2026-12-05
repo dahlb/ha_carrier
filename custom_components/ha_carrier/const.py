@@ -2,7 +2,7 @@
 
 from homeassistant.const import CONF_PASSWORD, CONF_UNIQUE_ID, CONF_USERNAME, Platform
 
-VERSION: str = "3.2.6"
+VERSION: str = "3.3.0"
 
 # Configuration Constants
 DOMAIN: str = "ha_carrier"
