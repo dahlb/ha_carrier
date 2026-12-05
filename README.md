@@ -9,8 +9,8 @@
 | custom\_components/ha\_carrier/climate.py               |      308 |        0 |      108 |        0 |    100% |           |
 | custom\_components/ha\_carrier/climate\_compat.py       |       43 |        1 |        2 |        1 |     96% |       100 |
 | custom\_components/ha\_carrier/config\_flow.py          |      119 |        1 |       36 |        2 |     98% |223, 275-\>304 |
-| custom\_components/ha\_carrier/const.py                 |       44 |        0 |        0 |        0 |    100% |           |
-| custom\_components/ha\_carrier/coordinator.py           |      296 |        1 |       90 |        0 |     99% |       748 |
+| custom\_components/ha\_carrier/const.py                 |       45 |        0 |        0 |        0 |    100% |           |
+| custom\_components/ha\_carrier/coordinator.py           |      302 |        1 |       92 |        0 |     99% |       767 |
 | custom\_components/ha\_carrier/diagnostics.py           |       40 |        0 |        8 |        1 |     98% | 120-\>103 |
 | custom\_components/ha\_carrier/entity.py                |      114 |        1 |       38 |        1 |     99% |        66 |
 | custom\_components/ha\_carrier/entry\_level\_climate.py |      127 |        0 |       36 |        0 |    100% |           |
@@ -21,7 +21,7 @@
 | custom\_components/ha\_carrier/sensor.py                |      376 |        0 |       62 |        0 |    100% |           |
 | custom\_components/ha\_carrier/services.py              |       24 |        0 |        0 |        0 |    100% |           |
 | custom\_components/ha\_carrier/util.py                  |       75 |        0 |       34 |        0 |    100% |           |
-| **TOTAL**                                               | **2185** |    **7** |  **606** |   **15** | **99%** |           |
+| **TOTAL**                                               | **2192** |    **7** |  **608** |   **15** | **99%** |           |
 
 
 ## Setup coverage badge
