@@ -34,6 +34,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
 from . import ConfigEntryCarrier
+from .climate_compat import NativeClimateCompat
 from .const import (
     CONF_INFINITE_HOLDS,
     DEFAULT_INFINITE_HOLDS,
@@ -151,7 +152,7 @@ def normalize_humidity_target(humidity: float) -> int:
     return math.floor(clamped / HUMIDITY_STEP + 0.5) * HUMIDITY_STEP
 
 
-class CarrierClimate(CarrierZoneEntity, ClimateEntity):
+class CarrierClimate(CarrierZoneEntity, NativeClimateCompat, ClimateEntity):
     """Shared Carrier base class for zone-backed climate entities."""
 
     def __init__(
