@@ -746,6 +746,81 @@ async def test_climate_reports_idle_when_both_units_are_off(
     system.status.zones[0].fan = FanModes.OFF
     system.status.outdoor_unit_operational_status = odu_status
     system.status.indoor_unit_operational_status = idu_status
+    system.status.airflow_cfm = 0
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, CLIMATE_DOMAIN, ZONE_1))
+
+    assert state is not None
+    assert state.attributes["hvac_action"] == expected_action
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("carrier_mode", "conditioning", "airflow_cfm", "expected_action"),
+    [
+        # Issue #518: a modulating furnace reports idu/odu opstat off while it
+        # heats, but its blower is moving air.
+        ("heat", "prep_heat", 788, "heating"),
+        ("auto", "prep_heat", 788, "heating"),
+        ("cool", "active_cool", 900, "cooling"),
+        # No airflow and both units off is still idle.
+        ("heat", "prep_heat", 0, "idle"),
+        ("heat", "prep_heat", None, "idle"),
+    ],
+)
+async def test_climate_trusts_airflow_over_unit_off_statuses(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    carrier_mode: str,
+    conditioning: str,
+    airflow_cfm: int | None,
+    expected_action: str,
+) -> None:
+    """Keep heating/cooling while air moves, even when both units report off."""
+    system = carrier_api.systems[0]
+    system.config.mode = carrier_mode
+    system.status.zones[0].conditioning = conditioning
+    system.status.zones[0].fan = FanModes.OFF
+    system.status.outdoor_unit_operational_status = "off"
+    system.status.indoor_unit_operational_status = "off"
+    system.status.airflow_cfm = airflow_cfm
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, CLIMATE_DOMAIN, ZONE_1))
+
+    assert state is not None
+    assert state.attributes["hvac_action"] == expected_action
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("carrier_mode", "conditioning", "fan", "expected_action"),
+    [
+        # Issue #501: demand the system mode cannot act on, with the blower
+        # running (so airflow alone cannot rule it out).
+        ("heat", "active_cool", FanModes.LOW, "fan"),
+        ("heat", "active_cool", FanModes.OFF, "idle"),
+        ("cool", "active_heat", FanModes.OFF, "idle"),
+    ],
+)
+async def test_climate_ignores_demand_the_system_mode_cannot_act_on(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    carrier_mode: str,
+    conditioning: str,
+    fan: FanModes,
+    expected_action: str,
+) -> None:
+    """Never report cooling in heat mode or heating in cool mode."""
+    system = carrier_api.systems[0]
+    system.config.mode = carrier_mode
+    system.status.zones[0].conditioning = conditioning
+    system.status.zones[0].fan = fan
+    system.status.outdoor_unit_operational_status = "on"
+    system.status.airflow_cfm = 1200
     await setup_integration()
 
     state = hass.states.get(entity_id_for_unique_id(hass, CLIMATE_DOMAIN, ZONE_1))

@@ -227,10 +227,17 @@ class CarrierClimate(CarrierZoneEntity, NativeClimateCompat, ClimateEntity):
         systems that do not publish unit operational statuses keep the action
         derived from the zone's conditioning.
 
+        Some indoor units, such as modulating furnaces, report ``idu.opstat``
+        as ``off`` for their whole heat cycle. Indoor airflow is therefore
+        taken as proof the equipment is running, whatever the statuses say.
+
         Returns:
-            True when both unit operational statuses are known and idle.
+            True when both unit operational statuses are known and idle and
+            no indoor airflow is reported.
         """
         status = self.carrier_system.status
+        if status.airflow_cfm:
+            return False
         unit_statuses = (
             status.outdoor_unit_operational_status,
             status.indoor_unit_operational_status,
@@ -284,7 +291,15 @@ class CarrierClimate(CarrierZoneEntity, NativeClimateCompat, ClimateEntity):
         else:
             self._attr_hvac_action = HVACAction.FAN
 
-        if (
+        # A zone keeps demand the system mode cannot act on (cooling demand
+        # while in heat mode, or the reverse); that is never real conditioning.
+        if (hvac_mode == HVACMode.HEAT and self._attr_hvac_action == HVACAction.COOLING) or (
+            hvac_mode == HVACMode.COOL and self._attr_hvac_action == HVACAction.HEATING
+        ):
+            self._attr_hvac_action = (
+                HVACAction.IDLE if self._status_zone.fan == FanModes.OFF else HVACAction.FAN
+            )
+        elif (
             self._attr_hvac_action in (HVACAction.HEATING, HVACAction.COOLING)
             and self._equipment_idle()
         ):
