@@ -1,5 +1,22 @@
 {
   "entity": {
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "home": "mdi:home",
+              "away": "mdi:account-arrow-right",
+              "sleep": "mdi:bed",
+              "wake": "mdi:weather-sunset-up",
+              "manual": "mdi:hand-back-right",
+              "vacation": "mdi:airplane",
+              "resume": "mdi:calendar-sync"
+            }
+          }
+        }
+      }
+    },
     "binary_sensor": {
       "online": {
         "default": "mdi:wifi-strength-outline",

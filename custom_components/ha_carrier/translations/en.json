@@ -65,6 +65,24 @@
     }
   },
   "entity": {
+    "climate": {
+      "thermostat": {
+        "name": "{zone_name}",
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "home": "Home",
+              "away": "Away",
+              "sleep": "Sleep",
+              "wake": "Wake",
+              "manual": "Manual",
+              "vacation": "Vacation",
+              "resume": "Resume"
+            }
+          }
+        }
+      }
+    },
     "binary_sensor": {
       "online": {
         "name": "Online"

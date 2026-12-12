@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+from carrier_api import ActivityTypes
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -30,6 +31,7 @@ INTEGRATION_DIR = Path(__file__).parent.parent / "custom_components" / DOMAIN
 TRANSLATIONS: dict[str, Any] = json.loads(
     (INTEGRATION_DIR / "translations" / "en.json").read_text(encoding="utf-8")
 )
+ICONS: dict[str, Any] = json.loads((INTEGRATION_DIR / "icons.json").read_text(encoding="utf-8"))
 
 
 def test_zone_entity_resolves_zone_name_from_coordinator_systems() -> None:
@@ -56,17 +58,39 @@ async def test_every_named_entity_uses_a_defined_translation_key(
     hass: HomeAssistant,
     setup_integration: Callable[..., Any],
 ) -> None:
-    """Give every non-climate entity a translation key that exists in en.json."""
+    """Give every entity a translation key that exists in en.json."""
     await setup_integration()
 
     entries = [entry for entry in er.async_get(hass).entities.values() if entry.platform == DOMAIN]
     assert entries
     for entry in entries:
-        if entry.domain == "climate":
-            # Zone thermostats are named after the user's zone, not a fixed string.
-            assert entry.translation_key is None
-            continue
         assert entry.translation_key in TRANSLATIONS["entity"][entry.domain], entry.unique_id
+
+
+@pytest.mark.asyncio
+async def test_every_thermostat_preset_has_a_label_and_icon(
+    hass: HomeAssistant,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Translate and give an icon to every preset a zone thermostat offers.
+
+    Without them Home Assistant shows Carrier-only presets such as wake,
+    manual, vacation and resume as raw lowercase values with no icon.
+    """
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, "climate", "abc123_zone_1_thermostat"))
+    assert state is not None
+    preset_modes: list[str] = state.attributes["preset_modes"]
+    expected = {activity.value for activity in ActivityTypes} | {"resume"}
+    assert set(preset_modes) <= expected
+
+    labels = TRANSLATIONS["entity"]["climate"]["thermostat"]["state_attributes"]["preset_mode"][
+        "state"
+    ]
+    icons = ICONS["entity"]["climate"]["thermostat"]["state_attributes"]["preset_mode"]["state"]
+    assert set(labels) == expected
+    assert set(icons) == expected
 
 
 @pytest.mark.asyncio
@@ -254,6 +278,20 @@ async def test_websocket_updates_do_not_add_duplicate_entities(
     assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == before
 
 
+def _icon_values(node: dict[str, Any] | str) -> list[str]:
+    """Return every icon string nested in an icons.json entity entry.
+
+    Args:
+        node: An icons.json entity entry, or a nested part of one.
+
+    Returns:
+        list[str]: Icon names found under the node.
+    """
+    if isinstance(node, str):
+        return [node]
+    return [icon for child in node.values() for icon in _icon_values(child)]
+
+
 def test_icons_json_matches_translation_keys_and_services() -> None:
     """Key every icon to a real entity translation key or service, and keep icons out of code."""
     icons = json.loads((INTEGRATION_DIR / "icons.json").read_text(encoding="utf-8"))
@@ -262,7 +300,8 @@ def test_icons_json_matches_translation_keys_and_services() -> None:
     for domain, entity_icons in icons["entity"].items():
         assert set(entity_icons) <= set(TRANSLATIONS["entity"][domain]), domain
         for icon in entity_icons.values():
-            assert icon["default"].startswith("mdi:")
+            assert "default" in icon or "state_attributes" in icon
+            assert all(value.startswith("mdi:") for value in _icon_values(icon))
     assert set(icons["services"]) == set(services)
     for source in INTEGRATION_DIR.glob("*.py"):
         assert "_attr_icon" not in source.read_text(encoding="utf-8"), source.name

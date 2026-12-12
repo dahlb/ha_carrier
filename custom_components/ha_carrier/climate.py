@@ -354,6 +354,7 @@ class Thermostat(CarrierClimate):
     _enable_turn_on_off_backwards_compatibility = False
     _attr_max_humidity = MAX_HUMIDITY
     _attr_min_humidity = MIN_HUMIDITY
+    _attr_translation_key = "thermostat"
 
     def __init__(
         self,
