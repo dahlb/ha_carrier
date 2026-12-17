@@ -138,7 +138,7 @@ async def test_sensor_platform_registers_propane_and_lifecycle_sensors(
     carrier_api: FakeCarrierApiConnection,
     setup_integration: Callable[..., Any],
 ) -> None:
-    """Register optional propane, humidifier, UV, and variable-capacity sensors."""
+    """Register optional propane, humidifier, UV, ventilator, and variable-capacity sensors."""
     carrier_api.systems = [build_carrier_system()]
     system = carrier_api.systems[0]
     system.config.fuel_type = "propane"
@@ -151,6 +151,7 @@ async def test_sensor_platform_registers_propane_and_lifecycle_sensors(
         "abc123_propane_usage_year_to_date": "3.33141984548898",
         "abc123_humidifier_remaining": "70",
         "abc123_uv_lamp_remaining": "90",
+        "abc123_ventilator_remaining": "60",
         "abc123_odu_var": "unavailable",
         "abc123_idu_status": "idle",
     }
@@ -352,6 +353,10 @@ def _refresh_entities(hass: HomeAssistant, entry: Any) -> None:
         ),
         ("abc123_uv_lamp_remaining", lambda system: setattr(system.status, "uv_lamp_level", None)),
         (
+            "abc123_ventilator_remaining",
+            lambda system: setattr(system.status, "ventilator_level", None),
+        ),
+        (
             "abc123_airflow",
             lambda system: (
                 setattr(system.status.indoor_unit, "airflow_cfm", None),
@@ -451,6 +456,7 @@ async def test_sensor_platform_skips_sensors_for_missing_equipment(
     system = build_carrier_system(has_heat_pump=False)
     system.config.uv_enabled = False
     system.config.humidifier_enabled = False
+    system.config.ventilator_enabled = False
     system.config.fuel_type = None
     system.status.temperature_unit = TemperatureUnits.CELSIUS
     carrier_api.systems = [system]
@@ -461,6 +467,7 @@ async def test_sensor_platform_skips_sensors_for_missing_equipment(
         "abc123_odu_var",
         "abc123_uv_lamp_remaining",
         "abc123_humidifier_remaining",
+        "abc123_ventilator_remaining",
         "abc123_gas_usage_year_to_date",
     ):
         assert registry.async_get_entity_id("sensor", DOMAIN, unique_id) is None

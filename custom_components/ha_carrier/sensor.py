@@ -358,6 +358,12 @@ def _system_entities(
                 coordinator=coordinator, system_serial=carrier_system.profile.serial
             )
         )
+    if carrier_system.config.ventilator_enabled:
+        entities.append(
+            VentilatorRemainingSensor(
+                coordinator=coordinator, system_serial=carrier_system.profile.serial
+            )
+        )
     for electric_metric in carrier_system.energy.enabled_usage_metrics():
         entities.extend(
             [
@@ -921,6 +927,35 @@ class UVLampRemainingSensor(CarrierSensor):
             self._attr_available = False
             return
         self._attr_native_value = 100 - self.carrier_system.status.uv_lamp_level
+        self._attr_available = True
+
+
+class VentilatorRemainingSensor(CarrierSensor):
+    """Ventilator (ERV/HRV) maintenance sensor represented as a remaining percentage."""
+
+    _attr_translation_key = "ventilator_remaining"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: CarrierDataUpdateCoordinator, system_serial: str) -> None:
+        """Initialize a ventilator remaining-life sensor.
+
+        Args:
+            coordinator: Coordinator that provides system telemetry.
+            system_serial: Carrier system serial for this entity.
+        """
+        super().__init__(
+            entity_name="Ventilator Remaining",
+            coordinator=coordinator,
+            system_serial=system_serial,
+        )
+
+    def _update_entity_attrs(self) -> None:
+        """Update ventilator remaining attrs from coordinator data."""
+        if self.carrier_system.status.ventilator_level is None:
+            self._attr_available = False
+            return
+        self._attr_native_value = 100 - self.carrier_system.status.ventilator_level
         self._attr_available = True
 
 

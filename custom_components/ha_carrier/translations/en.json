@@ -124,6 +124,9 @@
       "uv_lamp_remaining": {
         "name": "UV Lamp Remaining"
       },
+      "ventilator_remaining": {
+        "name": "Ventilator Remaining"
+      },
       "airflow": {
         "name": "Airflow"
       },
