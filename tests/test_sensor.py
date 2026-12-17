@@ -747,3 +747,49 @@ async def test_period_energy_sensors_report_last_reset(
         assert state.attributes["last_reset"] == (
             dt_util.start_of_local_day(period_start).isoformat()
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("ventilator_level", "expected"), [(0, "100"), (40, "60"), (100, "0")])
+async def test_ventilator_remaining_sensor(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    ventilator_level: int,
+    expected: str,
+) -> None:
+    """Report the ventilator maintenance level as a remaining percentage, enabled by default."""
+    carrier_api.systems[0].status.ventilator_level = ventilator_level
+
+    await setup_integration()
+
+    entity_id = entity_id_for_unique_id(hass, "sensor", "abc123_ventilator_remaining")
+    registry_entry = er.async_get(hass).async_get(entity_id)
+    assert registry_entry is not None
+    assert registry_entry.translation_key == "ventilator_remaining"
+    assert registry_entry.disabled_by is None
+    assert registry_entry.entity_category is None
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == expected
+    assert state.attributes["unit_of_measurement"] == "%"
+    assert state.attributes["state_class"] == "measurement"
+    assert state.attributes["friendly_name"] == "Home Ventilator Remaining"
+
+
+@pytest.mark.asyncio
+async def test_ventilator_remaining_sensor_follows_coordinator_updates(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Update the remaining percentage when a refresh reports a new ventilator level."""
+    entry = await setup_integration()
+    entity_id = entity_id_for_unique_id(hass, "sensor", "abc123_ventilator_remaining")
+    assert hass.states.get(entity_id).state == "60"
+
+    entry.runtime_data.systems[0].status.ventilator_level = 41
+    entry.runtime_data.async_update_listeners()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(entity_id).state == "59"
