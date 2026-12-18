@@ -9,7 +9,7 @@
 | custom\_components/ha\_carrier/climate.py               |      313 |        0 |      112 |        0 |    100% |           |
 | custom\_components/ha\_carrier/climate\_compat.py       |       43 |        1 |        2 |        1 |     96% |       100 |
 | custom\_components/ha\_carrier/config\_flow.py          |      119 |        1 |       36 |        2 |     98% |223, 275-\>304 |
-| custom\_components/ha\_carrier/const.py                 |       45 |        0 |        0 |        0 |    100% |           |
+| custom\_components/ha\_carrier/const.py                 |       46 |        0 |        0 |        0 |    100% |           |
 | custom\_components/ha\_carrier/coordinator.py           |      302 |        1 |       92 |        0 |     99% |       767 |
 | custom\_components/ha\_carrier/diagnostics.py           |       40 |        0 |        8 |        1 |     98% | 120-\>103 |
 | custom\_components/ha\_carrier/entity.py                |      114 |        1 |       38 |        1 |     99% |        66 |
@@ -18,10 +18,10 @@
 | custom\_components/ha\_carrier/migrate.py               |      221 |        1 |      108 |        8 |     97% |221, 270-\>279, 344-\>351, 415-\>418, 420-\>422, 422-\>425, 437-\>452, 463-\>452 |
 | custom\_components/ha\_carrier/resiliency.py            |      102 |        0 |       30 |        0 |    100% |           |
 | custom\_components/ha\_carrier/select.py                |       49 |        0 |        6 |        0 |    100% |           |
-| custom\_components/ha\_carrier/sensor.py                |      390 |        0 |       66 |        0 |    100% |           |
+| custom\_components/ha\_carrier/sensor.py                |      397 |        0 |       68 |        0 |    100% |           |
 | custom\_components/ha\_carrier/services.py              |       24 |        0 |        0 |        0 |    100% |           |
 | custom\_components/ha\_carrier/util.py                  |       75 |        0 |       34 |        0 |    100% |           |
-| **TOTAL**                                               | **2211** |    **7** |  **616** |   **15** | **99%** |           |
+| **TOTAL**                                               | **2219** |    **7** |  **618** |   **15** | **99%** |           |
 
 
 ## Setup coverage badge
