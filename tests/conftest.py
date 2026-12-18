@@ -362,7 +362,7 @@ def _status_zone_raw(*, zone_id: str, name: str, occupancy: bool = True) -> dict
         "htsp": 68,
         "clsp": 74,
         "zoneconditioning": "idle",
-        "damperposition": 50,
+        "damperposition": 15,
     }
 
 
