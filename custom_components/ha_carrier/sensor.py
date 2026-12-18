@@ -30,6 +30,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import ConfigEntryCarrier
+from .const import DAMPER_POSITION_MAX_STEP
 from .coordinator import CarrierDataUpdateCoordinator
 from .entity import CarrierEntity, CarrierZoneEntity, async_add_entities_for_systems
 from .util import TIMESTAMP_TYPES
@@ -1222,7 +1223,11 @@ class CarrierUnitSensor(CarrierSensor):
 
 
 class ZoneDamperPositionSensor(CarrierZoneSensor):
-    """Sensor for how far open a zone's damper is."""
+    """Sensor for how far open a zone's damper is, as a percentage.
+
+    Carrier reports the damper as a step from 0 (fully closed) to 15 (fully open);
+    the sensor converts it to 0-100 %.
+    """
 
     _attr_translation_key = "zone_damper_position"
     _attr_native_unit_of_measurement = PERCENTAGE
@@ -1250,8 +1255,14 @@ class ZoneDamperPositionSensor(CarrierZoneSensor):
 
     def _update_entity_attrs(self) -> None:
         """Update damper position attrs from coordinator data."""
-        self._attr_native_value = self._status_zone.damper_position
-        self._attr_available = self._attr_native_value is not None
+        step = self._status_zone.damper_position
+        if step is None:
+            self._attr_native_value = None
+            self._attr_available = False
+            return
+        step = min(max(step, 0), DAMPER_POSITION_MAX_STEP)
+        self._attr_native_value = round(step * 100 / DAMPER_POSITION_MAX_STEP)
+        self._attr_available = True
 
 
 class ZoneConditioningSensor(CarrierZoneSensor):

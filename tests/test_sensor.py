@@ -693,7 +693,7 @@ async def test_zone_damper_and_conditioning_sensors(
 
     damper = hass.states.get(damper_id)
     assert damper is not None
-    assert damper.state == "50"
+    assert damper.state == "100"
     assert damper.attributes["friendly_name"] == "Home Living Room Damper Position"
     conditioning = hass.states.get(conditioning_id)
     assert conditioning is not None
@@ -793,3 +793,51 @@ async def test_ventilator_remaining_sensor_follows_coordinator_updates(
     await hass.async_block_till_done()
 
     assert hass.states.get(entity_id).state == "59"
+
+
+@pytest.mark.parametrize(
+    ("step", "expected"),
+    [(0, "0"), (7, "47"), (8, "53"), (15, "100"), (None, STATE_UNAVAILABLE)],
+)
+async def test_zone_damper_position_converts_carrier_steps_to_percent(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    step: int | None,
+    expected: str,
+) -> None:
+    """Report Carrier's 0-15 damper step as 0-100 %, and unavailable without a value."""
+    carrier_api.systems[0].status.zones[0].damper_position = step
+    entry = await setup_integration()
+    await _enable_and_reload(hass, entry, [("sensor", "abc123_zone_1_damper_position")])
+
+    state = hass.states.get(
+        entity_id_for_unique_id(hass, "sensor", "abc123_zone_1_damper_position")
+    )
+
+    assert state is not None
+    assert state.state == expected
+    if step is not None:
+        assert state.attributes["unit_of_measurement"] == "%"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("step", "expected"), [(-1, "0"), (16, "100")])
+async def test_zone_damper_position_clamps_out_of_range_steps(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    step: int,
+    expected: str,
+) -> None:
+    """Keep the percentage within 0-100 if Carrier ever reports a step outside 0-15."""
+    carrier_api.systems[0].status.zones[0].damper_position = step
+    entry = await setup_integration()
+    await _enable_and_reload(hass, entry, [("sensor", "abc123_zone_1_damper_position")])
+
+    state = hass.states.get(
+        entity_id_for_unique_id(hass, "sensor", "abc123_zone_1_damper_position")
+    )
+
+    assert state is not None
+    assert state.state == expected

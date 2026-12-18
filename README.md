@@ -53,7 +53,7 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 
 - Temperature
 - Humidity
-- Damper position (%, *diagnostic; disabled by default*)
+- Damper position (%, converted from Carrier's 0–15 damper steps; *diagnostic; disabled by default*)
 - Conditioning state as Carrier reports it (*diagnostic; disabled by default*)
 
 #### Per system:

@@ -109,3 +109,6 @@ PROGRAM_READBACK_DELAY_S = 45
 # Cancelling system Vacation takes minutes to show in a full read (live: still on right
 # after the write, off within ~5 minutes), so read again after this.
 VACATION_READBACK_DELAY_S = 300
+# Carrier reports a zone damper as one of 16 steps, 0 (fully closed) through 15 (fully open),
+# not a percentage.
+DAMPER_POSITION_MAX_STEP: int = 15
