@@ -62,6 +62,7 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 - Filter life remaining (%)
 - Humidifier life remaining (%, *when installed*)
 - UV lamp life remaining (%, *when installed*)
+- Ventilator (ERV/HRV) maintenance remaining (%, *when installed*)
 - Airflow (CFM)
 - Static pressure
 - Outdoor unit (ODU) status
@@ -100,7 +101,7 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 
 - **Presence-aware comfort** — switch zones to **Away** when everyone leaves and **Resume** the schedule when someone comes home, instead of heating or cooling an empty house.
 - **Schedule tweaks without holds** — nudge an activity's set points (for example, a cooler **Sleep** in summer) with `ha_carrier.set_activity_setpoint`, or rewrite a day's program with `ha_carrier.set_program_day`. The thermostat keeps running its own schedule, so it still works if Home Assistant is down.
-- **Maintenance reminders** — get notified when the filter, humidifier pad or UV lamp is nearly used up.
+- **Maintenance reminders** — get notified when the filter, humidifier pad, UV lamp or ventilator is nearly used up.
 - **Energy tracking** — add the energy sensors to Home Assistant's Energy dashboard to see what heating, cooling and the blower cost you.
 - **Alerts** — be told when the thermostat drops offline, or when a room gets too hot or cold while you are away.
 - **Dual-fuel control** — switch the **Heat Source** between the heat pump and gas furnace based on outdoor temperature or energy prices.

@@ -138,7 +138,7 @@ async def test_sensor_platform_registers_propane_and_lifecycle_sensors(
     carrier_api: FakeCarrierApiConnection,
     setup_integration: Callable[..., Any],
 ) -> None:
-    """Register optional propane, humidifier, UV, and variable-capacity sensors."""
+    """Register optional propane, humidifier, UV, ventilator, and variable-capacity sensors."""
     carrier_api.systems = [build_carrier_system()]
     system = carrier_api.systems[0]
     system.config.fuel_type = "propane"
@@ -151,6 +151,7 @@ async def test_sensor_platform_registers_propane_and_lifecycle_sensors(
         "abc123_propane_usage_year_to_date": "3.33141984548898",
         "abc123_humidifier_remaining": "70",
         "abc123_uv_lamp_remaining": "90",
+        "abc123_ventilator_remaining": "60",
         "abc123_odu_var": "unavailable",
         "abc123_idu_status": "idle",
     }
@@ -352,6 +353,10 @@ def _refresh_entities(hass: HomeAssistant, entry: Any) -> None:
         ),
         ("abc123_uv_lamp_remaining", lambda system: setattr(system.status, "uv_lamp_level", None)),
         (
+            "abc123_ventilator_remaining",
+            lambda system: setattr(system.status, "ventilator_level", None),
+        ),
+        (
             "abc123_airflow",
             lambda system: (
                 setattr(system.status.indoor_unit, "airflow_cfm", None),
@@ -451,6 +456,7 @@ async def test_sensor_platform_skips_sensors_for_missing_equipment(
     system = build_carrier_system(has_heat_pump=False)
     system.config.uv_enabled = False
     system.config.humidifier_enabled = False
+    system.config.ventilator_enabled = False
     system.config.fuel_type = None
     system.status.temperature_unit = TemperatureUnits.CELSIUS
     carrier_api.systems = [system]
@@ -461,6 +467,7 @@ async def test_sensor_platform_skips_sensors_for_missing_equipment(
         "abc123_odu_var",
         "abc123_uv_lamp_remaining",
         "abc123_humidifier_remaining",
+        "abc123_ventilator_remaining",
         "abc123_gas_usage_year_to_date",
     ):
         assert registry.async_get_entity_id("sensor", DOMAIN, unique_id) is None
@@ -740,3 +747,49 @@ async def test_period_energy_sensors_report_last_reset(
         assert state.attributes["last_reset"] == (
             dt_util.start_of_local_day(period_start).isoformat()
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("ventilator_level", "expected"), [(0, "100"), (40, "60"), (100, "0")])
+async def test_ventilator_remaining_sensor(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    ventilator_level: int,
+    expected: str,
+) -> None:
+    """Report the ventilator maintenance level as a remaining percentage, enabled by default."""
+    carrier_api.systems[0].status.ventilator_level = ventilator_level
+
+    await setup_integration()
+
+    entity_id = entity_id_for_unique_id(hass, "sensor", "abc123_ventilator_remaining")
+    registry_entry = er.async_get(hass).async_get(entity_id)
+    assert registry_entry is not None
+    assert registry_entry.translation_key == "ventilator_remaining"
+    assert registry_entry.disabled_by is None
+    assert registry_entry.entity_category is None
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == expected
+    assert state.attributes["unit_of_measurement"] == "%"
+    assert state.attributes["state_class"] == "measurement"
+    assert state.attributes["friendly_name"] == "Home Ventilator Remaining"
+
+
+@pytest.mark.asyncio
+async def test_ventilator_remaining_sensor_follows_coordinator_updates(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Update the remaining percentage when a refresh reports a new ventilator level."""
+    entry = await setup_integration()
+    entity_id = entity_id_for_unique_id(hass, "sensor", "abc123_ventilator_remaining")
+    assert hass.states.get(entity_id).state == "60"
+
+    entry.runtime_data.systems[0].status.ventilator_level = 41
+    entry.runtime_data.async_update_listeners()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(entity_id).state == "59"

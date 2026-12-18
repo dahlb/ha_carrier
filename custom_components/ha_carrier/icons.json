@@ -58,6 +58,9 @@
       "uv_lamp_remaining": {
         "default": "mdi:lightbulb-fluorescent-tube-outline"
       },
+      "ventilator_remaining": {
+        "default": "mdi:hvac"
+      },
       "airflow": {
         "default": "mdi:fan"
       },
