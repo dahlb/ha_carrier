@@ -5,8 +5,8 @@
 | Name                                                    |    Stmts |     Miss |   Branch |   BrPart |   Cover |   Missing |
 |-------------------------------------------------------- | -------: | -------: | -------: | -------: | ------: | --------: |
 | custom\_components/ha\_carrier/\_\_init\_\_.py          |      161 |        2 |       40 |        2 |     98% |  225, 430 |
-| custom\_components/ha\_carrier/binary\_sensor.py        |       84 |        0 |        8 |        0 |    100% |           |
-| custom\_components/ha\_carrier/climate.py               |      313 |        0 |      112 |        0 |    100% |           |
+| custom\_components/ha\_carrier/binary\_sensor.py        |       95 |        0 |       10 |        0 |    100% |           |
+| custom\_components/ha\_carrier/climate.py               |      314 |        0 |      112 |        0 |    100% |           |
 | custom\_components/ha\_carrier/climate\_compat.py       |       43 |        1 |        2 |        1 |     96% |       100 |
 | custom\_components/ha\_carrier/config\_flow.py          |      119 |        1 |       36 |        2 |     98% |223, 275-\>304 |
 | custom\_components/ha\_carrier/const.py                 |       46 |        0 |        0 |        0 |    100% |           |
@@ -18,10 +18,10 @@
 | custom\_components/ha\_carrier/migrate.py               |      221 |        1 |      108 |        8 |     97% |221, 270-\>279, 344-\>351, 415-\>418, 420-\>422, 422-\>425, 437-\>452, 463-\>452 |
 | custom\_components/ha\_carrier/resiliency.py            |      102 |        0 |       30 |        0 |    100% |           |
 | custom\_components/ha\_carrier/select.py                |       49 |        0 |        6 |        0 |    100% |           |
-| custom\_components/ha\_carrier/sensor.py                |      397 |        0 |       68 |        0 |    100% |           |
+| custom\_components/ha\_carrier/sensor.py                |      404 |        0 |       72 |        0 |    100% |           |
 | custom\_components/ha\_carrier/services.py              |       24 |        0 |        0 |        0 |    100% |           |
-| custom\_components/ha\_carrier/util.py                  |       75 |        0 |       34 |        0 |    100% |           |
-| **TOTAL**                                               | **2219** |    **7** |  **618** |   **15** | **99%** |           |
+| custom\_components/ha\_carrier/util.py                  |       78 |        0 |       34 |        0 |    100% |           |
+| **TOTAL**                                               | **2241** |    **7** |  **624** |   **15** | **99%** |           |
 
 
 ## Setup coverage badge
