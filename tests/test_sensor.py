@@ -332,6 +332,51 @@ async def test_modulating_furnace_registers_idu_var_sensor(
     assert state.state == expected_state
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operational_status", "gas_valve_open", "inducer_rpm", "expected_status", "expected_var"),
+    [
+        # Issue #524: a modulating furnace reports opstat off while it fires.
+        ("off", True, 2460, "on", "unknown"),
+        ("off", None, 2720, "on", "unknown"),
+        # Inducer running for the pre-purge, gas valve still closed.
+        ("off", False, 2305, "off", "0.0"),
+        ("off", None, 0, "off", "0.0"),
+        ("off", None, None, "off", "0.0"),
+        ("65", True, 2360, "65", "65.0"),
+    ],
+)
+async def test_idu_sensors_fall_back_to_the_burner_while_opstat_is_off(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    operational_status: str,
+    gas_valve_open: bool | None,
+    inducer_rpm: int | None,
+    expected_status: str,
+    expected_var: str,
+) -> None:
+    """Report a firing furnace as on, with an unknown rate, while Carrier says off."""
+    carrier_api.systems = [build_carrier_system()]
+    system = carrier_api.systems[0]
+    indoor_unit = system.status.indoor_unit
+    assert indoor_unit is not None
+    indoor_unit.type = "furnacemodulating"
+    indoor_unit.gas_valve_open = gas_valve_open
+    indoor_unit.inducer_rpm = inducer_rpm
+    system.status.indoor_unit_operational_status = operational_status
+
+    await setup_integration()
+
+    status_state = hass.states.get(entity_id_for_unique_id(hass, "sensor", "abc123_idu_status"))
+    var_state = hass.states.get(entity_id_for_unique_id(hass, "sensor", "abc123_idu_var"))
+
+    assert status_state is not None
+    assert status_state.state == expected_status
+    assert var_state is not None
+    assert var_state.state == expected_var
+
+
 def _refresh_entities(hass: HomeAssistant, entry: Any) -> None:
     """Push the coordinator's current (mutated) data to every entity.
 

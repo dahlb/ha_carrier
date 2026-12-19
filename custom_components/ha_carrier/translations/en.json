@@ -93,6 +93,9 @@
       "humidifier_running": {
         "name": "Humidifier Running"
       },
+      "burner": {
+        "name": "Burner"
+      },
       "indoor_unit_lockout": {
         "name": "Indoor Unit Lockout"
       },

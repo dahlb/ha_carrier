@@ -13,6 +13,7 @@ from carrier_api import (
     CarrierApiError,
     CarrierApiGraphqlError,
     CarrierApiRateLimitError,
+    System,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -21,6 +22,23 @@ from .exceptions import CarrierUnauthorizedError
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 REDACTED = "**REDACTED**"
+
+
+def indoor_burner_firing(carrier_system: System) -> bool:
+    """Return whether the system's gas furnace reports its burner firing.
+
+    Some modulating furnaces report ``idu.opstat`` as ``off`` for a whole heat
+    cycle (see dahlb/ha_carrier#524), so their gas valve or inducer readings
+    are the only sign that they are heating.
+
+    Args:
+        carrier_system: Carrier system to read.
+
+    Returns:
+        True only when the indoor unit's burner readings show it firing.
+    """
+    indoor_unit = carrier_system.status.indoor_unit
+    return indoor_unit is not None and indoor_unit.burner_firing is True
 
 
 def async_create_api_connection(
