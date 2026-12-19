@@ -241,8 +241,10 @@ async def test_migration_rejects_conflicting_identity_id(
     conflicting_entry.add_to_hass(hass)
 
     assert not await migrate_2_to_3(hass, config_entry)
+    # Through the entry point too: the refusal stops the chain before the 3.2 step.
+    assert not await async_migrate_entry(hass, config_entry)
 
-    assert config_entry.version == 2
+    assert (config_entry.version, config_entry.minor_version) == (2, 1)
     assert config_entry.unique_id == USERNAME
 
 
