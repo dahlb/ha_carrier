@@ -796,6 +796,43 @@ async def test_climate_trusts_airflow_over_unit_off_statuses(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("gas_valve_open", "inducer_rpm", "expected_action"),
+    [
+        # Issue #524: opstat off and no airflow reported yet, but the burner fires.
+        (True, 2460, "heating"),
+        (None, 2720, "heating"),
+        (False, 2305, "idle"),
+        (None, 0, "idle"),
+    ],
+)
+async def test_climate_trusts_a_firing_burner_over_unit_off_statuses(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    gas_valve_open: bool | None,
+    inducer_rpm: int | None,
+    expected_action: str,
+) -> None:
+    """Keep heating while the burner fires, even when both units report off."""
+    system = carrier_api.systems[0]
+    system.config.mode = "heat"
+    system.status.zones[0].conditioning = "active_heat"
+    system.status.zones[0].fan = FanModes.OFF
+    system.status.outdoor_unit_operational_status = "off"
+    system.status.indoor_unit_operational_status = "off"
+    system.status.airflow_cfm = 0
+    system.status.indoor_unit.gas_valve_open = gas_valve_open
+    system.status.indoor_unit.inducer_rpm = inducer_rpm
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, CLIMATE_DOMAIN, ZONE_1))
+
+    assert state is not None
+    assert state.attributes["hvac_action"] == expected_action
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     ("carrier_mode", "conditioning", "fan", "expected_action"),
     [
         # Issue #501: demand the system mode cannot act on, with the blower

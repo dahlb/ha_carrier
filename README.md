@@ -66,11 +66,11 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 - Airflow (CFM)
 - Static pressure
 - Outdoor unit (ODU) status
-- Indoor unit (IDU) status
+- Indoor unit (IDU) status (*`on` while the burner fires, on furnaces that report `off` for a whole heat cycle*)
 - Blower speed (rpm, *diagnostic*)
 - Outdoor unit readings: fan speed, coil / discharge / suction temperature, suction pressure, suction superheat and line voltage (*diagnostic; disabled by default*, on systems with an outdoor unit — Carrier only reports these in diagnostic websocket messages, so they can stay unavailable on some systems)
 - Variable-capacity ODU output (%, on variable-capacity heat pumps and AC units)
-- Modulating furnace (IDU) output (%, on modulating furnaces)
+- Modulating furnace (IDU) output (%, on modulating furnaces; unknown while the burner fires but Carrier sends no rate)
 - Energy usage per source (heat pump, electric heat, gas, fan, cooling, reheat, loop pump): yesterday, last month, and year-to-date — wired up for Home Assistant's Energy dashboard
 - Gas / propane usage year-to-date *(when applicable)*
 - Last-update timestamps for full data refresh, websocket updates, and energy refresh *(diagnostic; disabled by default — enable them from the entity settings when troubleshooting)*
@@ -80,6 +80,7 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 - System online / offline
 - Humidifier currently running *(when installed)*
 - Zone occupancy *(when occupancy sensing is enabled on the thermostat)*
+- Furnace burner firing (*on furnaces* — from the gas valve when the thermostat reports it, otherwise from the inducer, which also runs for the short purge before and after each burn; Carrier only reports these in diagnostic websocket messages, so it can stay unavailable on some systems)
 - Indoor unit (furnace / fan coil) lockout (*diagnostic; disabled by default*)
 - Outdoor unit lockout (*diagnostic; disabled by default*, on systems with an outdoor unit)
 

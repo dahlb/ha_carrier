@@ -49,6 +49,7 @@ from .const import (
 from .coordinator import CarrierDataUpdateCoordinator
 from .entity import CarrierZoneEntity, async_add_entities_for_systems
 from .entry_level_climate import build_entry_level_entities
+from .util import indoor_burner_firing
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
@@ -229,14 +230,15 @@ class CarrierClimate(CarrierZoneEntity, NativeClimateCompat, ClimateEntity):
 
         Some indoor units, such as modulating furnaces, report ``idu.opstat``
         as ``off`` for their whole heat cycle. Indoor airflow is therefore
-        taken as proof the equipment is running, whatever the statuses say.
+        taken as proof the equipment is running, whatever the statuses say,
+        and so is a firing burner.
 
         Returns:
-            True when both unit operational statuses are known and idle and
-            no indoor airflow is reported.
+            True when both unit operational statuses are known and idle, no
+            indoor airflow is reported and the burner is not firing.
         """
         status = self.carrier_system.status
-        if status.airflow_cfm:
+        if status.airflow_cfm or indoor_burner_firing(self.carrier_system):
             return False
         unit_statuses = (
             status.outdoor_unit_operational_status,

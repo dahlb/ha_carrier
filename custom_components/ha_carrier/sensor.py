@@ -33,7 +33,7 @@ from . import ConfigEntryCarrier
 from .const import DAMPER_POSITION_MAX_STEP
 from .coordinator import CarrierDataUpdateCoordinator
 from .entity import CarrierEntity, CarrierZoneEntity, async_add_entities_for_systems
-from .util import TIMESTAMP_TYPES
+from .util import TIMESTAMP_TYPES, indoor_burner_firing
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
@@ -1113,9 +1113,16 @@ class IndoorUnitOperationalStatusSensor(CarrierSensor):
         )
 
     def _update_entity_attrs(self) -> None:
-        """Update indoor operational status attrs from coordinator data."""
-        self._attr_native_value = self.carrier_system.status.indoor_unit_operational_status
-        self._attr_available = self._attr_native_value is not None
+        """Update indoor operational status attrs from coordinator data.
+
+        Some modulating furnaces report ``off`` for a whole heat cycle, so a
+        furnace whose burner readings show it firing is reported as ``on``.
+        """
+        value = self.carrier_system.status.indoor_unit_operational_status
+        if value == "off" and indoor_burner_firing(self.carrier_system):
+            value = "on"
+        self._attr_native_value = value
+        self._attr_available = value is not None
 
 
 class OutdoorUnitVarSensor(CarrierSensor):
@@ -1183,6 +1190,17 @@ class IndoorUnitVarSensor(OutdoorUnitVarSensor):
             Carrier's operational status for the indoor unit.
         """
         return self.carrier_system.status.indoor_unit_operational_status
+
+    def _update_entity_attrs(self) -> None:
+        """Update the furnace's firing rate.
+
+        Some modulating furnaces report ``off`` for a whole heat cycle. While
+        the burner readings show the furnace firing, the rate is unknown
+        rather than 0 %.
+        """
+        super()._update_entity_attrs()
+        if self._operational_status() == "off" and indoor_burner_firing(self.carrier_system):
+            self._attr_native_value = None
 
 
 class CarrierUnitSensor(CarrierSensor):

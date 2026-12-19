@@ -149,3 +149,65 @@ async def test_systems_without_an_indoor_unit_get_no_indoor_lockout_sensor(
     assert (
         registry.async_get_entity_id("binary_sensor", DOMAIN, "abc123_indoor_unit_lockout") is None
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("gas_valve_open", "inducer_rpm", "expected"),
+    [
+        (True, 2460, "on"),
+        (False, 2305, "off"),
+        (None, 2720, "on"),
+        (None, 0, "off"),
+        (None, None, "unavailable"),
+    ],
+)
+async def test_burner_sensor(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    gas_valve_open: bool | None,
+    inducer_rpm: int | None,
+    expected: str,
+) -> None:
+    """Report the burner from the gas valve, else from the inducer."""
+    indoor_unit = carrier_api.systems[0].status.indoor_unit
+    indoor_unit.gas_valve_open = gas_valve_open
+    indoor_unit.inducer_rpm = inducer_rpm
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, "binary_sensor", "abc123_burner"))
+
+    assert state is not None
+    assert state.state == expected
+    assert state.attributes["device_class"] == "running"
+
+
+@pytest.mark.asyncio
+async def test_burner_sensor_without_indoor_unit_status(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Stay unavailable when the status payload has no indoor unit."""
+    carrier_api.systems[0].status.indoor_unit = None
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, "binary_sensor", "abc123_burner"))
+
+    assert state is not None
+    assert state.state == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_systems_without_a_furnace_get_no_burner_sensor(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Skip the burner sensor when the indoor unit is not a furnace."""
+    carrier_api.systems[0].profile.indoor_unit_type = "fancoil"
+    await setup_integration()
+    registry = er.async_get(hass)
+
+    assert registry.async_get_entity_id("binary_sensor", DOMAIN, "abc123_burner") is None

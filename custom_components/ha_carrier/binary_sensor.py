@@ -77,6 +77,10 @@ def _system_entities(
                 coordinator=coordinator, system_serial=carrier_system.profile.serial
             )
         )
+    if "furnace" in str(carrier_system.profile.indoor_unit_type or "").lower():
+        entities.append(
+            BurnerSensor(coordinator=coordinator, system_serial=carrier_system.profile.serial)
+        )
     if carrier_system.profile.outdoor_unit_type not in (None, "", "none"):
         entities.append(
             OutdoorUnitLockoutSensor(
@@ -294,4 +298,34 @@ class IndoorUnitLockoutSensor(CarrierBinarySensor):
         """Update lockout attrs from coordinator data."""
         indoor_unit = self.carrier_system.status.indoor_unit
         self._attr_is_on = None if indoor_unit is None else indoor_unit.lockout_active
+        self._attr_available = self._attr_is_on is not None
+
+
+class BurnerSensor(CarrierBinarySensor):
+    """Binary sensor that is on while the furnace's burner is firing.
+
+    Carrier reports the gas valve (on some thermostats) and the inducer speed
+    only in diagnostic-device-info websocket messages. Some modulating
+    furnaces report ``opstat`` as ``off`` for a whole heat cycle, so this is
+    the dependable sign that they are heating. Without a gas valve reading a
+    running inducer counts as firing, which includes the short purge before
+    and after each burn.
+    """
+
+    _attr_translation_key = "burner"
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+
+    def __init__(self, coordinator: CarrierDataUpdateCoordinator, system_serial: str) -> None:
+        """Initialize a furnace burner sensor for one Carrier system.
+
+        Args:
+            coordinator: Coordinator that provides system state.
+            system_serial: Unique Carrier system serial number.
+        """
+        super().__init__("Burner", coordinator, system_serial, unique_id_suffix="burner")
+
+    def _update_entity_attrs(self) -> None:
+        """Update burner attrs from coordinator data."""
+        indoor_unit = self.carrier_system.status.indoor_unit
+        self._attr_is_on = None if indoor_unit is None else indoor_unit.burner_firing
         self._attr_available = self._attr_is_on is not None

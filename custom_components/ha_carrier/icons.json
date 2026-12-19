@@ -30,6 +30,12 @@
           "on": "mdi:air-humidifier"
         }
       },
+      "burner": {
+        "default": "mdi:fire-off",
+        "state": {
+          "on": "mdi:fire"
+        }
+      },
       "indoor_unit_lockout": {
         "default": "mdi:lock-open-outline",
         "state": {
