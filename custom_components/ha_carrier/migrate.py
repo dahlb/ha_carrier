@@ -13,6 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_registry import EntityRegistry, RegistryEntry
 from homeassistant.util import slugify
 
+from .const import DOMAIN
 from .util import TIMESTAMP_TYPES, async_create_api_connection, async_get_carrier_identity_id
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
@@ -687,3 +688,59 @@ async def migrate_2_to_3(hass: HomeAssistant, config_entry: ConfigEntry) -> bool
         config_entry.entry_id,
     )
     return True
+
+
+COMPRESSOR_SPEED_OLD_SUFFIX: str = "_outdoor_fan_speed"
+COMPRESSOR_SPEED_NEW_SUFFIX: str = "_compressor_speed"
+
+
+def migrate_3_1_to_3_2(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+    """Move the compressor speed sensor from ``outdoor_fan_speed`` to ``compressor_speed``.
+
+    The sensor keyed ``outdoor_fan_speed`` has reported compressor rpm. Version
+    3.2 gives it the key ``compressor_speed`` and uses ``outdoor_fan_speed`` for
+    the outdoor fan. Rewriting the registry entry keeps the entity's history and
+    settings. Its entity ID is renamed too when it still ends in
+    ``_outdoor_fan_speed``, so the new outdoor fan sensor gets the plain ID;
+    Home Assistant's recorder moves the history to the new ID. Entity IDs the
+    user chose are left alone. This runs once, when the entry's minor version
+    moves to 2.
+
+    Args:
+        hass: Home Assistant instance.
+        config_entry: Version 3.1 Carrier config entry being migrated.
+    """
+    registry = er.async_get(hass)
+    for entry in er.async_entries_for_config_entry(registry, config_entry.entry_id):
+        if entry.domain != "sensor" or not entry.unique_id.endswith(COMPRESSOR_SPEED_OLD_SUFFIX):
+            continue
+        new_unique_id = (
+            entry.unique_id.removesuffix(COMPRESSOR_SPEED_OLD_SUFFIX) + COMPRESSOR_SPEED_NEW_SUFFIX
+        )
+        if registry.async_get_entity_id("sensor", DOMAIN, new_unique_id) is not None:
+            _LOGGER.warning(
+                "Not migrating %s: an entity with unique ID %s already exists",
+                entry.entity_id,
+                new_unique_id,
+            )
+            continue
+        new_entity_id: str | None = None
+        if entry.entity_id.endswith(COMPRESSOR_SPEED_OLD_SUFFIX):
+            candidate = (
+                entry.entity_id.removesuffix(COMPRESSOR_SPEED_OLD_SUFFIX)
+                + COMPRESSOR_SPEED_NEW_SUFFIX
+            )
+            if registry.async_get(candidate) is None and hass.states.get(candidate) is None:
+                new_entity_id = candidate
+        if new_entity_id is None:
+            registry.async_update_entity(entry.entity_id, new_unique_id=new_unique_id)
+        else:
+            registry.async_update_entity(
+                entry.entity_id, new_unique_id=new_unique_id, new_entity_id=new_entity_id
+            )
+        _LOGGER.info(
+            "Migrated compressor speed sensor %s to unique ID %s",
+            new_entity_id or entry.entity_id,
+            new_unique_id,
+        )
+    hass.config_entries.async_update_entry(config_entry, minor_version=2)

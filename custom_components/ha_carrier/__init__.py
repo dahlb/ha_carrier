@@ -16,6 +16,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     CONF_FULL_REFRESH_INTERVAL,
+    CONFIG_FLOW_MINOR_VERSION,
     CONFIG_FLOW_VERSION,
     DEFAULT_FULL_REFRESH_INTERVAL_MINUTES,
     DOMAIN,
@@ -29,7 +30,7 @@ from .const import (
 )
 from .coordinator import CarrierDataUpdateCoordinator
 from .exceptions import CarrierUnauthorizedError
-from .migrate import migrate_1_to_2, migrate_2_to_3
+from .migrate import migrate_1_to_2, migrate_2_to_3, migrate_3_1_to_3_2
 from .resiliency import RetryPolicy, compute_backoff_delay
 from .services import async_setup_services
 from .util import (
@@ -407,12 +408,13 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntryCarr
     Returns:
         bool: True when migration succeeds.
     """
-    _LOGGER.debug("Migrating Carrier config entry from version %s", config_entry.version)
+    _LOGGER.debug(
+        "Migrating Carrier config entry from version %s.%s",
+        config_entry.version,
+        config_entry.minor_version,
+    )
 
-    if config_entry.version == CONFIG_FLOW_VERSION:
-        return True
-
-    if config_entry.version not in {1, 2}:
+    if config_entry.version not in {1, 2, CONFIG_FLOW_VERSION}:
         _LOGGER.error(
             "Unable to migrate Carrier config entry from version %s", config_entry.version
         )
@@ -424,10 +426,16 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntryCarr
         if config_entry.version != 2:
             return True
 
-    if config_entry.version == 2:
-        return await migrate_2_to_3(hass=hass, config_entry=config_entry)
+    if config_entry.version == 2 and not await migrate_2_to_3(hass=hass, config_entry=config_entry):
+        return False
 
-    return config_entry.version == CONFIG_FLOW_VERSION
+    # A deferred 2 -> 3 migration leaves the entry on version 2 until the next startup.
+    if (
+        config_entry.version == CONFIG_FLOW_VERSION
+        and config_entry.minor_version < CONFIG_FLOW_MINOR_VERSION
+    ):
+        migrate_3_1_to_3_2(hass=hass, config_entry=config_entry)
+    return True
 
 
 async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntryCarrier) -> bool:

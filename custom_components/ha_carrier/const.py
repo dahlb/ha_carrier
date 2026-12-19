@@ -9,6 +9,9 @@ DOMAIN: str = "ha_carrier"
 
 # Integration Setting Constants
 CONFIG_FLOW_VERSION: int = 3
+# 2: the outdoor unit's compressor speed sensor moved from key outdoor_fan_speed
+# to compressor_speed (outdoor_fan_speed now reports the outdoor fan).
+CONFIG_FLOW_MINOR_VERSION: int = 2
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.SENSOR,
