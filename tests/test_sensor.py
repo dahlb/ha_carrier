@@ -559,21 +559,32 @@ async def test_last_updated_sensors_are_disabled_by_default(
     assert hass.states.get(entry.entity_id) is None
 
 
-# Readings from carrier_api's diagnostic-device-info fixture.
-# The outdoor unit reports both ``blwrpm`` and ``comprpm``; the outdoor fan speed
-# sensor must follow the compressor reading, not repeat the blower speed.
+# Readings from carrier_api's diagnostic-device-info fixtures (a heat pump
+# heating at ~37 °F outdoors for the inverter and discharge readings).
+# The outdoor unit reports ``blwrpm``, ``comprpm`` and ``outdoorfanrpm``: the
+# compressor and outdoor fan speed sensors must each follow their own reading,
+# not repeat the blower speed.
 OUTDOOR_DIAGNOSTICS: dict[str, Any] = {
     "blower_rpm": 940,
-    "compressor_rpm": 0,
+    "compressor_rpm": 2580,
+    "outdoor_fan_rpm": 310,
     "outdoor_coil_temperature": 76.0,
     "discharge_temperature": 140.0,
     "suction_temperature": 78.0,
     "suction_pressure": 193.0,
     "suction_superheat": 4.65234375,
     "line_voltage": 246,
+    "line_current": 4.3,
+    "discharge_pressure": 265.0,
+    "discharge_superheat": 13.32,
+    "expansion_valve_position": 23,
+    "dc_bus_voltage": 324.2,
+    "inverter_temperature": 76.3,
+    "operating_mode": "heating",
     "lockout_active": False,
 }
 OUTDOOR_SENSOR_IDS = (
+    "abc123_compressor_speed",
     "abc123_outdoor_fan_speed",
     "abc123_outdoor_coil_temperature",
     "abc123_discharge_temperature",
@@ -581,6 +592,13 @@ OUTDOOR_SENSOR_IDS = (
     "abc123_suction_pressure",
     "abc123_suction_superheat",
     "abc123_line_voltage",
+    "abc123_line_current",
+    "abc123_discharge_pressure",
+    "abc123_discharge_superheat",
+    "abc123_expansion_valve_position",
+    "abc123_dc_bus_voltage",
+    "abc123_inverter_temperature",
+    "abc123_outdoor_unit_mode",
 )
 
 
@@ -643,23 +661,85 @@ async def test_outdoor_unit_diagnostic_sensors_are_disabled_until_enabled(
     )
 
     expected = {
-        "abc123_outdoor_fan_speed": ("0", "rpm"),
+        "abc123_compressor_speed": ("2580", "rpm"),
+        "abc123_outdoor_fan_speed": ("310", "rpm"),
         "abc123_outdoor_coil_temperature": ("76.0", temperature_unit),
         "abc123_discharge_temperature": ("140.0", temperature_unit),
         "abc123_suction_temperature": ("78.0", temperature_unit),
         "abc123_suction_superheat": ("4.65234375", temperature_unit),
         "abc123_line_voltage": ("246", "V"),
+        "abc123_line_current": ("4.3", "A"),
+        "abc123_discharge_superheat": ("13.32", temperature_unit),
+        "abc123_expansion_valve_position": ("23", None),
+        "abc123_dc_bus_voltage": ("324.2", "V"),
     }
     for unique_id, (value, unit) in expected.items():
         state = hass.states.get(entity_id_for_unique_id(hass, "sensor", unique_id))
         assert state is not None, unique_id
-        assert (state.state, state.attributes["unit_of_measurement"]) == (value, unit), unique_id
+        assert (state.state, state.attributes.get("unit_of_measurement")) == (value, unit), (
+            unique_id
+        )
     suction_pressure = hass.states.get(
         entity_id_for_unique_id(hass, "sensor", "abc123_suction_pressure")
     )
     assert suction_pressure is not None
     assert float(suction_pressure.state) == pytest.approx(pressure[0], rel=1e-4)
     assert suction_pressure.attributes["unit_of_measurement"] == pressure[1]
+    discharge_pressure = hass.states.get(
+        entity_id_for_unique_id(hass, "sensor", "abc123_discharge_pressure")
+    )
+    assert discharge_pressure is not None
+    assert float(discharge_pressure.state) == pytest.approx(265.0 * pressure[0] / 193.0, rel=1e-4)
+    assert discharge_pressure.attributes["unit_of_measurement"] == pressure[1]
+    mode = hass.states.get(entity_id_for_unique_id(hass, "sensor", "abc123_outdoor_unit_mode"))
+    assert mode is not None
+    assert mode.state == "heating"
+
+
+@pytest.mark.asyncio
+async def test_superheat_converts_as_a_difference_and_inverter_temperature_as_a_temperature(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Convert °F readings to °C by their kind.
+
+    Superheat is a temperature difference: shown in °C, it converts ×5/9 with
+    no offset. The inverter temperature, which Carrier tags as °F whatever the
+    thermostat's unit, is a temperature and follows a metric Home Assistant.
+    """
+    hass.config.units = METRIC_SYSTEM
+    carrier_api.systems[0].status.temperature_unit = TemperatureUnits.FAHRENHEIT
+    outdoor_unit = carrier_api.systems[0].status.outdoor_unit
+    outdoor_unit.suction_superheat = 9.0
+    outdoor_unit.discharge_superheat = 18.0
+    outdoor_unit.inverter_temperature = 77.0
+    entry = await setup_integration()
+    superheat_ids = ("abc123_suction_superheat", "abc123_discharge_superheat")
+    await _enable_and_reload(
+        hass,
+        entry,
+        [("sensor", unique_id) for unique_id in (*superheat_ids, "abc123_inverter_temperature")],
+    )
+    registry = er.async_get(hass)
+    for unique_id in superheat_ids:
+        registry.async_update_entity_options(
+            entity_id_for_unique_id(hass, "sensor", unique_id),
+            "sensor",
+            {"unit_of_measurement": "°C"},
+        )
+    await hass.async_block_till_done()
+
+    expected = {
+        "abc123_suction_superheat": 5.0,
+        "abc123_discharge_superheat": 10.0,
+        "abc123_inverter_temperature": 25.0,
+    }
+    for unique_id, value in expected.items():
+        state = hass.states.get(entity_id_for_unique_id(hass, "sensor", unique_id))
+        assert state is not None, unique_id
+        assert float(state.state) == pytest.approx(value, abs=0.05), unique_id
+        assert state.attributes["unit_of_measurement"] == "°C", unique_id
 
 
 @pytest.mark.asyncio

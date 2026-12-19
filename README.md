@@ -68,7 +68,7 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 - Outdoor unit (ODU) status
 - Indoor unit (IDU) status (*`on` while the burner fires, on furnaces that report `off` for a whole heat cycle*)
 - Blower speed (rpm, *diagnostic*)
-- Outdoor unit readings: fan speed, coil / discharge / suction temperature, suction pressure, suction superheat and line voltage (*diagnostic; disabled by default*, on systems with an outdoor unit — Carrier only reports these in diagnostic websocket messages, so they can stay unavailable on some systems)
+- Outdoor unit readings: compressor speed, outdoor fan speed, coil / discharge / suction temperature, suction and discharge pressure, suction and discharge superheat, line voltage and current, expansion valve position, DC bus voltage, inverter temperature and outdoor unit mode (*diagnostic; disabled by default*, on systems with an outdoor unit — not every system reports these, and several arrive only in websocket messages, so they can stay unavailable)
 - Variable-capacity ODU output (%, on variable-capacity heat pumps and AC units)
 - Modulating furnace (IDU) output (%, on modulating furnaces; unknown while the burner fires but Carrier sends no rate)
 - Energy usage per source (heat pump, electric heat, gas, fan, cooling, reheat, loop pump): yesterday, last month, and year-to-date — wired up for Home Assistant's Energy dashboard
@@ -83,6 +83,8 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 - Furnace burner firing (*on furnaces* — from the gas valve when the thermostat reports it, otherwise from the inducer, which also runs for the short purge before and after each burn; Carrier only reports these in diagnostic websocket messages, so it can stay unavailable on some systems)
 - Indoor unit (furnace / fan coil) lockout (*diagnostic; disabled by default*)
 - Outdoor unit lockout (*diagnostic; disabled by default*, on systems with an outdoor unit)
+
+> **Upgrading from 3.4 or earlier:** the outdoor unit sensor that was called *Outdoor Fan Speed* showed the compressor speed. It is now *Compressor Speed*; its history and settings are kept, and an entity ID ending in `_outdoor_fan_speed` becomes `_compressor_speed`. *Outdoor Fan Speed* is now a new sensor for the outdoor fan itself. Update automations or dashboards that used the old entity ID.
 
 > **Upgrading from 2.36.0 or earlier:** the climate entity's `conditioning`, `blower_rpm` and `damper_position` attributes, and the ODU / IDU status sensors' unit-detail attributes, are now the sensors above. Update any templates or automations that read those attributes.
 
@@ -272,6 +274,23 @@ automation:
 action: ha_carrier.get_schedule
 target:
   entity_id: climate.home_living_room
+```
+
+**Estimate the outdoor unit's power draw** (a template sensor; enable *Line Current* and *Line Voltage* first). Current × voltage is apparent power; inverter heat pumps with power-factor correction draw close to it, so treat the result as an estimate:
+
+```yaml
+template:
+  - sensor:
+      - name: "Heat pump outdoor unit power"
+        unique_id: heat_pump_outdoor_unit_power
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        state: >
+          {{ (states('sensor.home_line_current') | float(0)
+              * states('sensor.home_line_voltage') | float(0)) | round(0) }}
+        availability: >
+          {{ has_value('sensor.home_line_current') and has_value('sensor.home_line_voltage') }}
 ```
 
 ## Known limitations

@@ -175,6 +175,9 @@
       "blower_speed": {
         "name": "Blower Speed"
       },
+      "compressor_speed": {
+        "name": "Compressor Speed"
+      },
       "outdoor_fan_speed": {
         "name": "Outdoor Fan Speed"
       },
@@ -195,6 +198,27 @@
       },
       "line_voltage": {
         "name": "Line Voltage"
+      },
+      "line_current": {
+        "name": "Line Current"
+      },
+      "discharge_pressure": {
+        "name": "Discharge Pressure"
+      },
+      "discharge_superheat": {
+        "name": "Discharge Superheat"
+      },
+      "expansion_valve_position": {
+        "name": "Expansion Valve Position"
+      },
+      "dc_bus_voltage": {
+        "name": "DC Bus Voltage"
+      },
+      "inverter_temperature": {
+        "name": "Inverter Temperature"
+      },
+      "outdoor_unit_mode": {
+        "name": "Outdoor Unit Mode"
       },
       "zone_damper_position": {
         "name": "{zone_name} Damper Position"

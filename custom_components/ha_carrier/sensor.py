@@ -18,6 +18,7 @@ from homeassistant.const import (
     PERCENTAGE,
     REVOLUTIONS_PER_MINUTE,
     EntityCategory,
+    UnitOfElectricCurrent,
     UnitOfElectricPotential,
     UnitOfEnergy,
     UnitOfPressure,
@@ -121,22 +122,22 @@ class CarrierUnitSensorDescription(SensorEntityDescription):
     """Describes a numeric reading from a Carrier indoor or outdoor unit.
 
     Attributes:
-        value_fn: Returns the reading for a system, or None when Carrier has
-            not reported it.
+        value_fn: Returns the reading (a number, or text for the outdoor unit
+            mode) for a system, or None when Carrier has not reported it.
         outdoor_only: Create the sensor only for systems with an outdoor unit.
         system_temperature_unit: The reading is in the system's configured
             temperature unit (Fahrenheit or Celsius), which sets the native unit.
     """
 
-    value_fn: Callable[[System], float | int | None]
+    value_fn: Callable[[System], float | int | str | None]
     outdoor_only: bool = False
     system_temperature_unit: bool = False
 
 
 def _unit_value(
     unit_fn: Callable[[System], StatusUnit | None],
-    field: Callable[[StatusUnit], float | int | None],
-) -> Callable[[System], float | int | None]:
+    field: Callable[[StatusUnit], float | int | str | None],
+) -> Callable[[System], float | int | str | None]:
     """Build a value function that reads one field from a unit, if present.
 
     Args:
@@ -144,17 +145,17 @@ def _unit_value(
         field: Reads the value from the unit.
 
     Returns:
-        Callable[[System], float | int | None]: The value function.
+        Callable[[System], float | int | str | None]: The value function.
     """
 
-    def _value(system: System) -> float | int | None:
+    def _value(system: System) -> float | int | str | None:
         """Return the unit field, or None when the unit is missing.
 
         Args:
             system: Carrier system.
 
         Returns:
-            float | int | None: The reading.
+            float | int | str | None: The reading.
         """
         unit = unit_fn(system)
         return None if unit is None else field(unit)
@@ -177,9 +178,11 @@ def _blower_speed(system: System) -> float | int | None:
     return system.status.blower_rpm
 
 
-# Outdoor-unit refrigerant readings arrive only in diagnostic-device-info
-# websocket messages, so they stay unavailable on systems that never send those;
-# hence disabled by default. Temperatures follow the system's configured unit.
+# Outdoor-unit readings are not reported by every system, and several (line
+# current, discharge pressure and superheat, outdoor fan speed, DC bus voltage,
+# inverter temperature) arrive only in websocket messages, so they can stay
+# unavailable; hence disabled by default. Temperatures follow the system's
+# configured unit, except the inverter temperature, which Carrier tags as °F.
 UNIT_SENSORS: tuple[CarrierUnitSensorDescription, ...] = (
     CarrierUnitSensorDescription(
         key="blower_speed",
@@ -190,6 +193,16 @@ UNIT_SENSORS: tuple[CarrierUnitSensorDescription, ...] = (
         value_fn=_blower_speed,
     ),
     CarrierUnitSensorDescription(
+        key="compressor_speed",
+        translation_key="compressor_speed",
+        native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        outdoor_only=True,
+        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.compressor_rpm),
+    ),
+    CarrierUnitSensorDescription(
         key="outdoor_fan_speed",
         translation_key="outdoor_fan_speed",
         native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
@@ -197,7 +210,7 @@ UNIT_SENSORS: tuple[CarrierUnitSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
         outdoor_only=True,
-        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.compressor_rpm),
+        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.outdoor_fan_rpm),
     ),
     CarrierUnitSensorDescription(
         key="outdoor_coil_temperature",
@@ -244,10 +257,11 @@ UNIT_SENSORS: tuple[CarrierUnitSensorDescription, ...] = (
         value_fn=_unit_value(_outdoor_unit, lambda unit: unit.suction_pressure),
     ),
     CarrierUnitSensorDescription(
-        # A temperature difference, not a temperature: no device class, so Home
-        # Assistant does not apply an absolute °F/°C conversion to it.
+        # A temperature difference, not a temperature: Home Assistant converts it
+        # between °F and °C as a difference, not with the absolute offset.
         key="suction_superheat",
         translation_key="suction_superheat",
+        device_class=SensorDeviceClass.TEMPERATURE_DELTA,
         system_temperature_unit=True,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
@@ -266,6 +280,85 @@ UNIT_SENSORS: tuple[CarrierUnitSensorDescription, ...] = (
         entity_registry_enabled_default=False,
         outdoor_only=True,
         value_fn=_unit_value(_outdoor_unit, lambda unit: unit.line_voltage),
+    ),
+    CarrierUnitSensorDescription(
+        key="line_current",
+        translation_key="line_current",
+        device_class=SensorDeviceClass.CURRENT,
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        outdoor_only=True,
+        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.line_current),
+    ),
+    CarrierUnitSensorDescription(
+        key="discharge_pressure",
+        translation_key="discharge_pressure",
+        device_class=SensorDeviceClass.PRESSURE,
+        native_unit_of_measurement=UnitOfPressure.PSI,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        outdoor_only=True,
+        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.discharge_pressure),
+    ),
+    CarrierUnitSensorDescription(
+        key="discharge_superheat",
+        translation_key="discharge_superheat",
+        device_class=SensorDeviceClass.TEMPERATURE_DELTA,
+        system_temperature_unit=True,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        outdoor_only=True,
+        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.discharge_superheat),
+    ),
+    CarrierUnitSensorDescription(
+        # Carrier's raw electronic expansion valve position, not a percentage.
+        key="expansion_valve_position",
+        translation_key="expansion_valve_position",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        outdoor_only=True,
+        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.expansion_valve_position),
+    ),
+    CarrierUnitSensorDescription(
+        key="dc_bus_voltage",
+        translation_key="dc_bus_voltage",
+        device_class=SensorDeviceClass.VOLTAGE,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        outdoor_only=True,
+        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.dc_bus_voltage),
+    ),
+    CarrierUnitSensorDescription(
+        key="inverter_temperature",
+        translation_key="inverter_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.FAHRENHEIT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        outdoor_only=True,
+        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.inverter_temperature),
+    ),
+    CarrierUnitSensorDescription(
+        # Carrier's text, for example "heating" or "off"; the full set is not
+        # documented, so this is a plain text sensor rather than an enum.
+        key="outdoor_unit_mode",
+        translation_key="outdoor_unit_mode",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        outdoor_only=True,
+        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.operating_mode),
     ),
 )
 
