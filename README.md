@@ -36,6 +36,7 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 
 - Heat, Cool, Heat/Cool (Auto), Fan-only, and Off modes
 - Current temperature and humidity
+- Current action: heating, cooling, fan, idle, off, or **defrosting** while a heat pump's outdoor unit defrosts its coil (shown on the zones that are heating)
 - Target temperature (single setpoint, or independent high/low setpoints in Heat/Cool mode)
 - Target humidity (when a humidifier is installed)
 - Fan speed: Auto, Low, Medium, High
