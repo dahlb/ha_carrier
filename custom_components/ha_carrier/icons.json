@@ -85,6 +85,9 @@
       "idu_var": {
         "default": "mdi:percent-box"
       },
+      "electric_heat_stage": {
+        "default": "mdi:radiator"
+      },
       "blower_speed": {
         "default": "mdi:fan"
       },

@@ -71,6 +71,7 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 - Outdoor unit readings: fan speed, coil / discharge / suction temperature, suction pressure, suction superheat and line voltage (*diagnostic; disabled by default*, on systems with an outdoor unit — Carrier only reports these in diagnostic websocket messages, so they can stay unavailable on some systems)
 - Variable-capacity ODU output (%, on variable-capacity heat pumps and AC units)
 - Modulating furnace (IDU) output (%, on modulating furnaces; unknown while the burner fires but Carrier sends no rate)
+- Electric heat stage (0 = off, 1–3 = low / medium / high, on fan coils with electric heat strips; the strips also run briefly to temper the air during a heat pump defrost)
 - Energy usage per source (heat pump, electric heat, gas, fan, cooling, reheat, loop pump): yesterday, last month, and year-to-date — wired up for Home Assistant's Energy dashboard
 - Gas / propane usage year-to-date *(when applicable)*
 - Last-update timestamps for full data refresh, websocket updates, and energy refresh *(diagnostic; disabled by default — enable them from the entity settings when troubleshooting)*

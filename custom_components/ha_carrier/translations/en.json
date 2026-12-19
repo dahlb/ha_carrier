@@ -148,6 +148,9 @@
       "idu_var": {
         "name": "IDU Var"
       },
+      "electric_heat_stage": {
+        "name": "Electric Heat Stage"
+      },
       "energy_year_to_date": {
         "name": "{metric} Energy Year to Date"
       },
