@@ -455,6 +455,13 @@ def _system_entities(
                 coordinator=coordinator, system_serial=carrier_system.profile.serial
             )
         )
+    # A fan coil with electric heat reports its heat stage as idu.opstat text.
+    if indoor_unit is not None and indoor_unit.type == ELECTRIC_FAN_COIL_TYPE:
+        entities.append(
+            ElectricHeatStageSensor(
+                coordinator=coordinator, system_serial=carrier_system.profile.serial
+            )
+        )
     if carrier_system.config.humidifier_enabled:
         entities.append(
             HumidifierRemainingSensor(
@@ -1309,6 +1316,51 @@ class IndoorUnitVarSensor(OutdoorUnitVarSensor):
         super()._update_entity_attrs()
         if self._operational_status() == "off" and indoor_burner_firing(self.carrier_system):
             self._attr_native_value = None
+
+
+# Indoor unit type (``idu.type``) of a fan coil with electric heat strips.
+ELECTRIC_FAN_COIL_TYPE: str = "fancoilelectric"
+# ``idu.opstat`` of an electric fan coil: the electric heat stage it runs.
+ELECTRIC_HEAT_STAGES: dict[str, int] = {"off": 0, "low": 1, "med": 2, "medium": 2, "high": 3}
+
+
+class ElectricHeatStageSensor(CarrierSensor):
+    """Sensor for the electric heat stage of a fan coil with heat strips.
+
+    Carrier reports the stage as the indoor unit's operational status text
+    (``off``, ``low``, ``med``, ``high``); the sensor turns it into 0-3 so it
+    can be graphed and used in numeric conditions. The strips also run
+    briefly during a heat pump's defrost, to temper the air.
+    """
+
+    _attr_translation_key = "electric_heat_stage"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: CarrierDataUpdateCoordinator, system_serial: str) -> None:
+        """Initialize an electric heat stage sensor.
+
+        Args:
+            coordinator: Coordinator that provides system telemetry.
+            system_serial: Carrier system serial for this entity.
+        """
+        super().__init__(
+            entity_name="Electric Heat Stage",
+            coordinator=coordinator,
+            system_serial=system_serial,
+        )
+
+    def _update_entity_attrs(self) -> None:
+        """Update the stage from the indoor unit's operational status.
+
+        A status that is not one of the known stages leaves the sensor
+        unavailable rather than guessing a stage.
+        """
+        value = self.carrier_system.status.indoor_unit_operational_status
+        stage = ELECTRIC_HEAT_STAGES.get(value.lower()) if isinstance(value, str) else None
+        if stage is None and value is not None:
+            _LOGGER.debug("Unrecognized electric fan coil status %r", value)
+        self._attr_native_value = stage
+        self._attr_available = stage is not None
 
 
 class CarrierUnitSensor(CarrierSensor):

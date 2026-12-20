@@ -308,6 +308,64 @@ async def test_sensor_platform_maps_outdoor_operational_status_variants(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("operational_status", "expected_state"),
+    [
+        ("off", "0"),
+        ("low", "1"),
+        ("med", "2"),
+        ("Medium", "2"),
+        ("high", "3"),
+        # Not a stage: unavailable rather than a guess.
+        ("on", "unavailable"),
+        (None, "unavailable"),
+        # A placeholder object or blank text instead of status text.
+        ({}, "unavailable"),
+        ("", "unavailable"),
+    ],
+)
+async def test_electric_fan_coil_reports_its_heat_stage(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    operational_status: Any,
+    expected_state: str,
+) -> None:
+    """Turn an electric fan coil's operational status text into a 0-3 heat stage."""
+    carrier_api.systems = [build_carrier_system()]
+    system = carrier_api.systems[0]
+    assert system.status.indoor_unit is not None
+    system.status.indoor_unit.type = "fancoilelectric"
+    system.status.indoor_unit_operational_status = operational_status
+
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, "sensor", "abc123_electric_heat_stage"))
+
+    assert state is not None
+    assert state.state == expected_state
+
+
+@pytest.mark.asyncio
+async def test_other_indoor_units_get_no_electric_heat_stage_sensor(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Create the heat stage sensor only for fan coils with electric heat."""
+    carrier_api.systems = [build_carrier_system()]
+    assert carrier_api.systems[0].status.indoor_unit is not None
+    carrier_api.systems[0].status.indoor_unit.type = "furnacemodulating"
+
+    await setup_integration()
+
+    assert (
+        er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "abc123_electric_heat_stage")
+        is None
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operational_status", "expected_state"),
     [("67", "67.0"), ("off", "0.0"), ("idle", "unavailable")],
 )
 async def test_modulating_furnace_registers_idu_var_sensor(
