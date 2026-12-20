@@ -21,6 +21,7 @@ import probatio
 from .const import (
     CONF_FULL_REFRESH_INTERVAL,
     CONF_INFINITE_HOLDS,
+    CONFIG_FLOW_MINOR_VERSION,
     CONFIG_FLOW_VERSION,
     DEFAULT_FULL_REFRESH_INTERVAL_MINUTES,
     DEFAULT_INFINITE_HOLDS,
@@ -85,6 +86,7 @@ class CarrierConfigFlow(ConfigFlow, domain=DOMAIN):
     """Authenticate a Carrier account and create or update a config entry."""
 
     VERSION = CONFIG_FLOW_VERSION
+    MINOR_VERSION = CONFIG_FLOW_MINOR_VERSION
 
     data: dict[str, Any]
     _reauth_entry_data: dict[str, Any]
