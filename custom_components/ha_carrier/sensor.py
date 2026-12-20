@@ -163,6 +163,21 @@ def _unit_value(
     return _value
 
 
+def _text(value: object) -> str | None:
+    """Return a non-blank text value, or None for anything else.
+
+    Carrier can send a placeholder object (such as ``{}``) instead of text
+    for a reading it does not have; that must not become the sensor state.
+
+    Args:
+        value: Value read by carrier_api.
+
+    Returns:
+        str | None: The text, or None when it is not non-blank text.
+    """
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def _blower_speed(system: System) -> float | int | None:
     """Return the indoor blower speed, falling back to the top-level status field.
 
@@ -358,7 +373,7 @@ UNIT_SENSORS: tuple[CarrierUnitSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
         outdoor_only=True,
-        value_fn=_unit_value(_outdoor_unit, lambda unit: unit.operating_mode),
+        value_fn=_unit_value(_outdoor_unit, lambda unit: _text(unit.operating_mode)),
     ),
 )
 

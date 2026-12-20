@@ -652,6 +652,36 @@ async def test_outdoor_unit_diagnostic_sensors_are_disabled_until_enabled(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operating_mode", "expected_state"),
+    [
+        ("heating", "heating"),
+        ({}, STATE_UNAVAILABLE),
+        ("", STATE_UNAVAILABLE),
+        (None, STATE_UNAVAILABLE),
+    ],
+)
+async def test_outdoor_unit_mode_shows_only_text(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    operating_mode: Any,
+    expected_state: str,
+) -> None:
+    """Show Carrier's mode text, and unavailable for a placeholder or nothing."""
+    outdoor_unit = carrier_api.systems[0].status.outdoor_unit
+    assert outdoor_unit is not None
+    outdoor_unit.operating_mode = operating_mode
+    entry = await setup_integration()
+    await _enable_and_reload(hass, entry, [("sensor", "abc123_outdoor_unit_mode")])
+
+    state = hass.states.get(entity_id_for_unique_id(hass, "sensor", "abc123_outdoor_unit_mode"))
+
+    assert state is not None
+    assert state.state == expected_state
+
+
+@pytest.mark.asyncio
 async def test_superheat_converts_as_a_difference_and_inverter_temperature_as_a_temperature(
     hass: HomeAssistant,
     carrier_api: FakeCarrierApiConnection,
