@@ -135,7 +135,7 @@ class ZoneGuard:
 
     expires_at: datetime
     zone_api_id: str
-    activity_type: ActivityTypes
+    activity_type: ActivityTypes | None
     heat_set_point: float
     cool_set_point: float
 

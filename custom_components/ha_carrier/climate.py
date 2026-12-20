@@ -218,8 +218,10 @@ class CarrierClimate(CarrierZoneEntity, NativeClimateCompat, ClimateEntity):
                 self._config_zone.name,
                 self._status_zone.current_status_activity_type,
             )
-            return self._status_zone.current_status_activity_type.value
-        return current_activity.type.value
+            status_type = self._status_zone.current_status_activity_type
+            # None when Carrier reports an activity carrier_api doesn't know.
+            return status_type.value if status_type is not None else None
+        return current_activity.type.value if current_activity.type is not None else None
 
     def _equipment_idle(self) -> bool:
         """Return whether both the indoor and outdoor units report not running.
@@ -345,6 +347,9 @@ class CarrierClimate(CarrierZoneEntity, NativeClimateCompat, ClimateEntity):
                 self._status_zone.current_status_activity_type,
             )
             self._attr_fan_mode = None
+        elif current_activity.fan is None:
+            # A fan mode carrier_api doesn't know: show none rather than guess.
+            self._attr_fan_mode = None
         elif current_activity.fan == FanModes.OFF:
             self._attr_fan_mode = FAN_AUTO
         else:
@@ -407,7 +412,11 @@ class Thermostat(CarrierClimate):
         ]
         self._attr_fan_modes.append(FAN_AUTO)
         self._attr_hvac_modes = hvac_modes
-        self._attr_preset_modes = [activity.type.value for activity in self._config_zone.activities]
+        self._attr_preset_modes = [
+            activity.type.value
+            for activity in self._config_zone.activities
+            if activity.type is not None
+        ]
         self._attr_preset_modes.append("resume")
         if self.carrier_system.config.humidifier_enabled:
             self._attr_supported_features |= ClimateEntityFeature.TARGET_HUMIDITY
@@ -542,7 +551,7 @@ class Thermostat(CarrierClimate):
         _LOGGER.debug("set_fan_mode; fan_mode: %s", fan_mode)
         selected_fan_mode = FanModes.OFF if fan_mode == FAN_AUTO else FanModes(fan_mode)
         current_activity = self._current_activity()
-        if current_activity is None:
+        if current_activity is None or current_activity.type is None:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="current_activity_unavailable"
             )
@@ -666,6 +675,10 @@ class Thermostat(CarrierClimate):
                     translation_key="activity_not_configured",
                     translation_placeholders={"activity": str(requested)},
                 )
+        if current.type is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="current_activity_unavailable"
+            )
         is_current_activity = current_activity is not None and current.type == current_activity.type
 
         heat_set_point = kwargs.get(ATTR_TARGET_TEMP_LOW)
@@ -743,9 +756,10 @@ class Thermostat(CarrierClimate):
                 activity.type.value: {
                     "htsp": activity.heat_set_point,
                     "clsp": activity.cool_set_point,
-                    "fan": activity.fan.value,
+                    "fan": activity.fan.value if activity.fan is not None else None,
                 }
                 for activity in self._config_zone.activities
+                if activity.type is not None
             },
         }
 
