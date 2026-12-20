@@ -88,6 +88,9 @@
       "blower_speed": {
         "default": "mdi:fan"
       },
+      "compressor_speed": {
+        "default": "mdi:speedometer"
+      },
       "outdoor_fan_speed": {
         "default": "mdi:fan"
       },
@@ -108,6 +111,27 @@
       },
       "line_voltage": {
         "default": "mdi:flash"
+      },
+      "line_current": {
+        "default": "mdi:current-ac"
+      },
+      "discharge_pressure": {
+        "default": "mdi:gauge"
+      },
+      "discharge_superheat": {
+        "default": "mdi:thermometer-plus"
+      },
+      "expansion_valve_position": {
+        "default": "mdi:valve"
+      },
+      "dc_bus_voltage": {
+        "default": "mdi:current-dc"
+      },
+      "inverter_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "outdoor_unit_mode": {
+        "default": "mdi:hvac"
       },
       "zone_damper_position": {
         "default": "mdi:valve"

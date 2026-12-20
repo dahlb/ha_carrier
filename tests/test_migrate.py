@@ -19,6 +19,7 @@ from custom_components.ha_carrier.migrate import (
     _async_migrate_entity_unique_ids,
     migrate_1_to_2,
     migrate_2_to_3,
+    migrate_3_1_to_3_2,
 )
 
 from .conftest import (
@@ -240,8 +241,10 @@ async def test_migration_rejects_conflicting_identity_id(
     conflicting_entry.add_to_hass(hass)
 
     assert not await migrate_2_to_3(hass, config_entry)
+    # Through the entry point too: the refusal stops the chain before the 3.2 step.
+    assert not await async_migrate_entry(hass, config_entry)
 
-    assert config_entry.version == 2
+    assert (config_entry.version, config_entry.minor_version) == (2, 1)
     assert config_entry.unique_id == USERNAME
 
 
@@ -262,6 +265,7 @@ async def test_migration_chains_v1_to_v3(
     assert await async_migrate_entry(hass, config_entry)
 
     assert config_entry.version == 3
+    assert config_entry.minor_version == 2
     assert config_entry.unique_id == IDENTITY_ID
 
 
@@ -542,3 +546,158 @@ async def test_non_destructive_migration_keeps_stale_and_duplicate_entries(
     ]
     assert ent_reg.async_get_entity_id("sensor", DOMAIN, "ABC123_Airflow")
     assert ent_reg.async_get_entity_id("sensor", DOMAIN, "ABC123_UV Lamp Remaining")
+
+
+def _v3_1_entry(hass: HomeAssistant) -> MockConfigEntry:
+    """Add a version 3.1 Carrier config entry to Home Assistant.
+
+    Args:
+        hass: Home Assistant instance.
+
+    Returns:
+        MockConfigEntry: The added config entry.
+    """
+    config_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=3,
+        minor_version=1,
+        unique_id=IDENTITY_ID,
+        data={CONF_USERNAME: USERNAME, CONF_PASSWORD: PASSWORD},
+    )
+    config_entry.add_to_hass(hass)
+    return config_entry
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("object_id", "expected_entity_id"),
+    [
+        # Default entity ID: renamed so the new outdoor fan sensor can take it.
+        ("home_outdoor_fan_speed", "sensor.home_compressor_speed"),
+        # An entity ID the user chose is kept.
+        ("heat_pump_compressor", "sensor.heat_pump_compressor"),
+    ],
+)
+async def test_migration_to_v3_2_moves_compressor_speed_to_its_own_key(
+    hass: HomeAssistant, object_id: str, expected_entity_id: str
+) -> None:
+    """Rekey the compressor speed sensor, keeping its registry entry and settings."""
+    config_entry = _v3_1_entry(hass)
+    registry = er.async_get(hass)
+    old_entry = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "abc123_outdoor_fan_speed",
+        config_entry=config_entry,
+        suggested_object_id=object_id,
+    )
+    registry.async_update_entity(old_entry.entity_id, name="My compressor")
+
+    migrate_3_1_to_3_2(hass, config_entry)
+
+    migrated = registry.async_get(expected_entity_id)
+    assert migrated is not None
+    assert migrated.id == old_entry.id
+    assert migrated.unique_id == "abc123_compressor_speed"
+    assert migrated.name == "My compressor"
+    assert registry.async_get_entity_id("sensor", DOMAIN, "abc123_outdoor_fan_speed") is None
+    assert config_entry.minor_version == 2
+
+
+@pytest.mark.asyncio
+async def test_migration_to_v3_2_leaves_an_existing_compressor_speed_alone(
+    hass: HomeAssistant,
+) -> None:
+    """Skip the rekey when a compressor speed entity is already registered."""
+    config_entry = _v3_1_entry(hass)
+    registry = _add_legacy_entities(
+        hass,
+        config_entry,
+        [("sensor", "abc123_outdoor_fan_speed"), ("sensor", "abc123_compressor_speed")],
+    )
+
+    migrate_3_1_to_3_2(hass, config_entry)
+
+    assert registry.async_get_entity_id("sensor", DOMAIN, "abc123_outdoor_fan_speed")
+    assert registry.async_get_entity_id("sensor", DOMAIN, "abc123_compressor_speed")
+    assert config_entry.minor_version == 2
+
+
+@pytest.mark.asyncio
+async def test_v3_1_entry_sets_up_with_compressor_and_outdoor_fan_speed_sensors(
+    hass: HomeAssistant,
+    patch_carrier_api: FakeCarrierApiConnection,
+) -> None:
+    """Upgrade a 3.1 entry: the old sensor reports compressor rpm, a new one the fan."""
+    patch_carrier_api.systems = [build_carrier_system()]
+    outdoor_unit = patch_carrier_api.systems[0].status.outdoor_unit
+    assert outdoor_unit is not None
+    outdoor_unit.compressor_rpm = 2580
+    outdoor_unit.outdoor_fan_rpm = 310
+    config_entry = _v3_1_entry(hass)
+    registry = er.async_get(hass)
+    old_entry = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "abc123_outdoor_fan_speed",
+        config_entry=config_entry,
+        suggested_object_id="home_outdoor_fan_speed",
+    )
+    registry.async_update_entity(old_entry.entity_id, disabled_by=None)
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.minor_version == 2
+    compressor = registry.async_get("sensor.home_compressor_speed")
+    assert compressor is not None
+    assert compressor.id == old_entry.id
+    compressor_state = hass.states.get("sensor.home_compressor_speed")
+    assert compressor_state is not None
+    assert compressor_state.state == "2580"
+    outdoor_fan_entity_id = registry.async_get_entity_id(
+        "sensor", DOMAIN, "abc123_outdoor_fan_speed"
+    )
+    assert outdoor_fan_entity_id == "sensor.home_outdoor_fan_speed"
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+@pytest.mark.asyncio
+async def test_deferred_identity_migration_postpones_the_v3_2_step(
+    hass: HomeAssistant,
+    patch_carrier_api: FakeCarrierApiConnection,
+) -> None:
+    """Leave a version 2 entry and its compressor sensor alone until 2 -> 3 completes."""
+    patch_carrier_api.load_data_error = CarrierApiConnectionError("offline")
+    config_entry = _v1_entry(hass, version=2, unique_id=USERNAME)
+    registry = _add_legacy_entities(hass, config_entry, [("sensor", "abc123_outdoor_fan_speed")])
+
+    assert await async_migrate_entry(hass, config_entry)
+
+    assert (config_entry.version, config_entry.minor_version) == (2, 1)
+    assert registry.async_get_entity_id("sensor", DOMAIN, "abc123_outdoor_fan_speed")
+
+
+@pytest.mark.asyncio
+async def test_migration_to_v3_2_keeps_the_entity_id_when_the_new_one_is_taken(
+    hass: HomeAssistant,
+) -> None:
+    """Rekey only, when another entity already uses the compressor speed entity ID."""
+    config_entry = _v3_1_entry(hass)
+    registry = er.async_get(hass)
+    old_entry = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "abc123_outdoor_fan_speed",
+        config_entry=config_entry,
+        suggested_object_id="home_outdoor_fan_speed",
+    )
+    registry.async_get_or_create(
+        "sensor", "template", "user_template", suggested_object_id="home_compressor_speed"
+    )
+
+    migrate_3_1_to_3_2(hass, config_entry)
+
+    migrated = registry.async_get(old_entry.entity_id)
+    assert migrated is not None
+    assert migrated.unique_id == "abc123_compressor_speed"
