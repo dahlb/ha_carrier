@@ -317,13 +317,16 @@ async def test_sensor_platform_maps_outdoor_operational_status_variants(
         # Not a stage: unavailable rather than a guess.
         ("on", "unavailable"),
         (None, "unavailable"),
+        # A placeholder object or blank text instead of status text.
+        ({}, "unavailable"),
+        ("", "unavailable"),
     ],
 )
 async def test_electric_fan_coil_reports_its_heat_stage(
     hass: HomeAssistant,
     carrier_api: FakeCarrierApiConnection,
     setup_integration: Callable[..., Any],
-    operational_status: str | None,
+    operational_status: Any,
     expected_state: str,
 ) -> None:
     """Turn an electric fan coil's operational status text into a 0-3 heat stage."""
