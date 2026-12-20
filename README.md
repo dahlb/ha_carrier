@@ -18,10 +18,10 @@
 | custom\_components/ha\_carrier/migrate.py               |      243 |        1 |      120 |        8 |     98% |222, 271-\>280, 345-\>352, 416-\>419, 421-\>423, 423-\>426, 438-\>453, 464-\>453 |
 | custom\_components/ha\_carrier/resiliency.py            |      102 |        0 |       30 |        0 |    100% |           |
 | custom\_components/ha\_carrier/select.py                |       49 |        0 |        6 |        0 |    100% |           |
-| custom\_components/ha\_carrier/sensor.py                |      406 |        0 |       72 |        0 |    100% |           |
+| custom\_components/ha\_carrier/sensor.py                |      422 |        0 |       76 |        0 |    100% |           |
 | custom\_components/ha\_carrier/services.py              |       24 |        0 |        0 |        0 |    100% |           |
 | custom\_components/ha\_carrier/util.py                  |       78 |        0 |       34 |        0 |    100% |           |
-| **TOTAL**                                               | **2279** |    **8** |  **644** |   **17** | **99%** |           |
+| **TOTAL**                                               | **2295** |    **8** |  **648** |   **17** | **99%** |           |
 
 
 ## Setup coverage badge
