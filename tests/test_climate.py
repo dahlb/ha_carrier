@@ -6,7 +6,14 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
-from carrier_api import ActivityTypes, CarrierApiError, FanModes, SystemModes, TemperatureUnits
+from carrier_api import (
+    ActivityTypes,
+    CarrierApiError,
+    FanModes,
+    SystemModes,
+    TemperatureUnits,
+    util as carrier_api_util,
+)
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.climate import (
     ATTR_HVAC_MODE,
@@ -1228,7 +1235,17 @@ async def test_cancel_system_vacation_reports_a_refused_write_and_can_retry(
     assert carrier_api.systems[0].config.vacation_enabled is False
 
 
+# carrier-api builds and serializes None fan / activity values only once it
+# includes dahlb/carrier_api#197 (safely_get_enum); before that, its own
+# as_dict() fails during setup, so these tests need that release.
+NEEDS_TOLERANT_CARRIER_API = pytest.mark.skipif(
+    not hasattr(carrier_api_util, "safely_get_enum"),
+    reason="needs a carrier-api that reads unknown fan/activity values as None (carrier_api#197)",
+)
+
+
 @pytest.mark.asyncio
+@NEEDS_TOLERANT_CARRIER_API
 async def test_climate_shows_no_preset_or_fan_for_values_carrier_api_does_not_know(
     hass: HomeAssistant,
     carrier_api: FakeCarrierApiConnection,
@@ -1259,6 +1276,7 @@ async def test_climate_shows_no_preset_or_fan_for_values_carrier_api_does_not_kn
 
 
 @pytest.mark.asyncio
+@NEEDS_TOLERANT_CARRIER_API
 async def test_climate_shows_no_fan_mode_when_the_current_activity_fan_is_unknown(
     hass: HomeAssistant,
     carrier_api: FakeCarrierApiConnection,
