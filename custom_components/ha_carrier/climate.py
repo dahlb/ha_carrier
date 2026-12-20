@@ -49,7 +49,7 @@ from .const import (
 from .coordinator import CarrierDataUpdateCoordinator
 from .entity import CarrierZoneEntity, async_add_entities_for_systems
 from .entry_level_climate import build_entry_level_entities
-from .util import indoor_burner_firing
+from .util import indoor_burner_firing, set_raw_config_value
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
@@ -463,7 +463,15 @@ class Thermostat(CarrierClimate):
                 humidity_target=rounded_humidity,
             ),
         )
-        self.carrier_system.config.humidifier_heat_target = rounded_humidity
+        config = self.carrier_system.config
+        config.humidifier_heat_target = rounded_humidity
+        # Record what set_config_heat_humidity sent in the raw config as well, so
+        # a later websocket config message doesn't bring back the old target.
+        if rounded_humidity == 0:
+            set_raw_config_value(config, "humidityHome.humidifier", "off")
+        else:
+            set_raw_config_value(config, "humidityHome.humidifier", "on")
+            set_raw_config_value(config, "humidityHome.rhtg", rounded_humidity // HUMIDITY_STEP)
         self._write_local_state()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:

@@ -13,6 +13,7 @@ from carrier_api import (
     CarrierApiError,
     CarrierApiGraphqlError,
     CarrierApiRateLimitError,
+    Config,
     System,
 )
 from homeassistant.core import HomeAssistant, callback
@@ -22,6 +23,36 @@ from .exceptions import CarrierUnauthorizedError
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 REDACTED = "**REDACTED**"
+
+
+def set_raw_config_value(config: Config, path: str, value: Any) -> None:
+    """Record a successfully written setting in the cached raw configuration.
+
+    Entities update the parsed ``Config`` right after a write so Home Assistant
+    shows the new value at once. carrier_api's websocket updater, however,
+    rebuilds ``Config`` from ``config.raw`` for every ``InfinityConfig`` message
+    (a zone hold, a set point change), and Carrier doesn't always send one for
+    the setting that was written (a ``humidityHome`` change produced none in a
+    live test). Without the raw value, the next unrelated config message brings
+    back the old setting until the next full refresh. If Carrier does send the
+    new value, merging it writes the same value.
+
+    Args:
+        config: Cached configuration of the system that was written.
+        path: Dot-separated raw field, such as ``heatsource`` or
+            ``humidityHome.ventspdhtg``. Missing (or non-object) parents are
+            created.
+        value: The value Carrier accepted, in its raw form.
+    """
+    *parents, field = path.split(".")
+    target: dict[str, Any] = config.raw
+    for key in parents:
+        child = target.get(key)
+        if not isinstance(child, dict):
+            child = {}
+            target[key] = child
+        target = child
+    target[field] = value
 
 
 def indoor_burner_firing(carrier_system: System) -> bool:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
 from typing import Any
 
 from homeassistant.components.select import (
@@ -112,3 +113,42 @@ async def test_base_select_defaults_to_unavailable(
     entry = await setup_integration()
 
     assert CarrierSelect("Test", entry.runtime_data, "ABC123").available is False
+
+
+@pytest.mark.asyncio
+async def test_heat_source_select_keeps_its_value_through_a_websocket_config_message(
+    hass: HomeAssistant,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Keep a written heat source when a later config message rebuilds the config.
+
+    The websocket updater rebuilds ``Config`` from ``config.raw`` for every
+    ``InfinityConfig`` message (for example a zone hold), so the written value
+    has to be in the raw payload too, or such a message reverts the select until
+    the next full refresh.
+    """
+    entry = await setup_integration()
+    coordinator = entry.runtime_data
+    entity_id = entity_id_for_unique_id(hass, SELECT_DOMAIN, "abc123_heat_source")
+
+    await hass.services.async_call(
+        SELECT_DOMAIN,
+        SERVICE_SELECT_OPTION,
+        {ATTR_ENTITY_ID: entity_id, ATTR_OPTION: HEAT_SOURCE_ODU_ONLY_LABEL},
+        blocking=True,
+    )
+    await coordinator.updated_callback(
+        json.dumps(
+            {
+                "messageType": "InfinityConfig",
+                "deviceId": "ABC123",
+                "zones": [{"id": "1", "hold": "on"}],
+            }
+        )
+    )
+    await hass.async_block_till_done()
+
+    assert coordinator.systems[0].config.heat_source == "odu only"
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == HEAT_SOURCE_ODU_ONLY_LABEL

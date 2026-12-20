@@ -20,6 +20,7 @@ from .const import (
 )
 from .coordinator import CarrierDataUpdateCoordinator
 from .entity import CarrierEntity, async_add_entities_for_systems
+from .util import set_raw_config_value
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
@@ -180,4 +181,5 @@ class HeatSourceSelect(CarrierSelect):
             ),
         )
         self.carrier_system.config.heat_source = new_heat_source.value
+        set_raw_config_value(self.carrier_system.config, "heatsource", new_heat_source.value)
         self._write_local_state()

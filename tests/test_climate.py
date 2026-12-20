@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import timedelta
+import json
 from typing import Any
 
 from carrier_api import (
@@ -591,6 +592,68 @@ async def test_set_humidity_sends_nearest_carrier_step(
     assert state.attributes["humidity"] == expected
     assert state.attributes["min_humidity"] == 0
     assert state.attributes["max_humidity"] == 45
+
+
+@pytest.mark.asyncio
+async def test_set_humidity_survives_a_websocket_config_message(
+    hass: HomeAssistant,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Keep a written humidity target when a later config message rebuilds the config.
+
+    Carrier sends no websocket message for a ``humidityHome`` change, while the
+    websocket updater rebuilds ``Config`` from ``config.raw`` for every
+    ``InfinityConfig`` message, so the target has to be in the raw payload too.
+    """
+    entry = await setup_integration()
+    coordinator = entry.runtime_data
+    entity_id = entity_id_for_unique_id(hass, CLIMATE_DOMAIN, "abc123_zone_1_thermostat")
+
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_HUMIDITY,
+        {ATTR_ENTITY_ID: entity_id, ATTR_HUMIDITY: 40},
+        blocking=True,
+    )
+    await coordinator.updated_callback(
+        json.dumps(
+            {
+                "messageType": "InfinityConfig",
+                "deviceId": "ABC123",
+                "zones": [{"id": "1", "hold": "off"}],
+            }
+        )
+    )
+    await hass.async_block_till_done()
+
+    assert coordinator.systems[0].config.raw["humidityHome"]["rhtg"] == 8
+    assert coordinator.systems[0].config.humidifier_heat_target == 40
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["humidity"] == 40
+
+
+@pytest.mark.asyncio
+async def test_set_humidity_zero_records_the_humidifier_off_in_the_raw_config(
+    hass: HomeAssistant,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Record a target of 0 the way it was sent: humidifier off, step unchanged."""
+    entry = await setup_integration()
+    coordinator = entry.runtime_data
+    entity_id = entity_id_for_unique_id(hass, CLIMATE_DOMAIN, "abc123_zone_1_thermostat")
+
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_HUMIDITY,
+        {ATTR_ENTITY_ID: entity_id, ATTR_HUMIDITY: 0},
+        blocking=True,
+    )
+
+    assert coordinator.systems[0].config.raw["humidityHome"] == {
+        "rhtg": 7,
+        "humidifier": "off",
+    }
 
 
 @pytest.mark.asyncio

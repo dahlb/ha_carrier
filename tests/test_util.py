@@ -5,7 +5,8 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 
 from carrier_api import (
     CarrierApiAuthError,
@@ -18,6 +19,9 @@ from carrier_api import (
 )
 import pytest
 
+if TYPE_CHECKING:
+    from carrier_api import Config
+
 from custom_components.ha_carrier.util import (
     RECOVERABLE_REFRESH_EXCEPTIONS,
     REDACTED,
@@ -28,6 +32,7 @@ from custom_components.ha_carrier.util import (
     is_retryable_error,
     is_transient_transport_error,
     is_unauthorized_error,
+    set_raw_config_value,
 )
 
 INTEGRATION_ROOT = Path(__file__).parents[1] / "custom_components" / "ha_carrier"
@@ -219,3 +224,37 @@ def test_exception_tuples_cover_the_carrier_api_hierarchy(
     assert issubclass(error_type, CarrierApiError)
     assert issubclass(error_type, RECOVERABLE_REFRESH_EXCEPTIONS)
     assert issubclass(error_type, TRANSIENT_TRANSPORT_EXCEPTIONS) is transport
+
+
+@pytest.mark.parametrize(
+    ("raw", "path", "expected"),
+    [
+        ({"heatsource": "system"}, "heatsource", {"heatsource": "odu only"}),
+        (
+            {"humidityHome": {"rhtg": 9, "ventspdhtg": "low"}},
+            "humidityHome.ventspdhtg",
+            {"humidityHome": {"rhtg": 9, "ventspdhtg": "odu only"}},
+        ),
+        ({}, "humidityHome.ventspdhtg", {"humidityHome": {"ventspdhtg": "odu only"}}),
+        (
+            {"humidityHome": None},
+            "humidityHome.ventspdhtg",
+            {"humidityHome": {"ventspdhtg": "odu only"}},
+        ),
+    ],
+)
+def test_set_raw_config_value_writes_the_raw_field(
+    raw: dict[str, Any], path: str, expected: dict[str, Any]
+) -> None:
+    """Set a top-level or nested raw field, creating missing or null parents.
+
+    Args:
+        raw: Raw configuration before the write.
+        path: Dot-separated raw field to set.
+        expected: Raw configuration after the write.
+    """
+    config = cast("Config", SimpleNamespace(raw=raw))
+
+    set_raw_config_value(config, path, "odu only")
+
+    assert config.raw == expected
