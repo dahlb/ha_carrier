@@ -63,6 +63,11 @@ PARALLEL_UPDATES = 1
 # tell HA whether equipment is actually heating or cooling.
 EQUIPMENT_IDLE_STATUSES: frozenset[str] = frozenset({"off", "idle"})
 
+# Outdoor unit operational status (``odu.opstat``) while a heat pump defrosts
+# its coil. The zones keep reporting heat demand and the blower keeps running
+# (with electric heat tempering the air on systems that have it).
+OUTDOOR_UNIT_DEFROST_STATUS: str = "defrost"
+
 BASE_SUPPORT_FLAGS: ClimateEntityFeature = (
     ClimateEntityFeature.TURN_ON
     | ClimateEntityFeature.TURN_OFF
@@ -251,6 +256,18 @@ class CarrierClimate(CarrierZoneEntity, NativeClimateCompat, ClimateEntity):
             for unit_status in unit_statuses
         )
 
+    def _outdoor_unit_defrosting(self) -> bool:
+        """Return whether the outdoor unit reports that it is defrosting.
+
+        Returns:
+            True when ``odu.opstat`` is ``defrost`` (any case).
+        """
+        outdoor_status = self.carrier_system.status.outdoor_unit_operational_status
+        return (
+            isinstance(outdoor_status, str)
+            and outdoor_status.lower() == OUTDOOR_UNIT_DEFROST_STATUS
+        )
+
     def _update_entity_attrs(self) -> None:
         """Update climate attrs from coordinator data."""
         if self.carrier_system.status.temperature_unit == TemperatureUnits.FAHRENHEIT:
@@ -308,6 +325,11 @@ class CarrierClimate(CarrierZoneEntity, NativeClimateCompat, ClimateEntity):
             and self._equipment_idle()
         ):
             self._attr_hvac_action = HVACAction.IDLE
+
+        # The defrost is system-wide; show it on the zones that are heating.
+        # A zone that is not calling for heat stays idle.
+        if self._attr_hvac_action == HVACAction.HEATING and self._outdoor_unit_defrosting():
+            self._attr_hvac_action = HVACAction.DEFROSTING
 
         if temperature_unit == UnitOfTemperature.CELSIUS:
             self._attr_target_temperature_step = PRECISION_HALVES

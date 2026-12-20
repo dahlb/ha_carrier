@@ -840,6 +840,50 @@ async def test_climate_trusts_a_firing_burner_over_unit_off_statuses(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("carrier_mode", "conditioning", "odu_status", "expected_action"),
+    [
+        # A heat pump defrosting its coil: Carrier keeps the zone's heat demand
+        # and the blower running, and reports odu.opstat "defrost".
+        ("heat", "active_heat", "defrost", "defrosting"),
+        ("auto", "hpheat", "Defrost", "defrosting"),
+        # A zone that is not calling for heat stays idle during the defrost.
+        ("heat", "idle", "defrost", "idle"),
+        # Running normally, the outdoor unit reports a percentage or "on".
+        ("heat", "active_heat", "41", "heating"),
+        ("heat", "active_heat", "on", "heating"),
+        # Cooling is never reported as defrosting.
+        ("cool", "active_cool", "defrost", "cooling"),
+        # A placeholder object instead of status text is not a defrost.
+        ("heat", "active_heat", {}, "heating"),
+    ],
+)
+async def test_climate_reports_defrosting_while_the_outdoor_unit_defrosts(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    carrier_mode: str,
+    conditioning: str,
+    odu_status: Any,
+    expected_action: str,
+) -> None:
+    """Report defrosting instead of heating while the outdoor unit defrosts."""
+    system = carrier_api.systems[0]
+    system.config.mode = carrier_mode
+    system.status.zones[0].conditioning = conditioning
+    system.status.zones[0].fan = FanModes.OFF
+    system.status.outdoor_unit_operational_status = odu_status
+    system.status.indoor_unit_operational_status = "high"
+    system.status.airflow_cfm = 1035
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, CLIMATE_DOMAIN, ZONE_1))
+
+    assert state is not None
+    assert state.attributes["hvac_action"] == expected_action
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     ("carrier_mode", "conditioning", "fan", "expected_action"),
     [
         # Issue #501: demand the system mode cannot act on, with the blower
