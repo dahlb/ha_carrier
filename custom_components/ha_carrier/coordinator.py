@@ -135,7 +135,7 @@ class ZoneGuard:
 
     expires_at: datetime
     zone_api_id: str
-    activity_type: ActivityTypes
+    activity_type: ActivityTypes | None
     heat_set_point: float
     cool_set_point: float
 
@@ -411,10 +411,17 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
             and status_zone.current_status_activity_type == guard.activity_type
         ):
             return
-        status_zone.current_status_activity_type = guard.activity_type
+        # An activity type carrier_api couldn't read (None) has nothing to
+        # re-assert; the set points are still restored.
+        if guard.activity_type is not None:
+            status_zone.current_status_activity_type = guard.activity_type
         status_zone.heat_set_point = guard.heat_set_point
         status_zone.cool_set_point = guard.cool_set_point
-        reasserted = config_zone.find_activity(guard.activity_type)
+        reasserted = (
+            config_zone.find_activity(guard.activity_type)
+            if guard.activity_type is not None
+            else None
+        )
         if reasserted is not None:
             reasserted.heat_set_point = guard.heat_set_point
             reasserted.cool_set_point = guard.cool_set_point

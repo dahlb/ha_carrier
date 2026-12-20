@@ -6,7 +6,14 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
-from carrier_api import ActivityTypes, CarrierApiError, FanModes, SystemModes, TemperatureUnits
+from carrier_api import (
+    ActivityTypes,
+    CarrierApiError,
+    FanModes,
+    SystemModes,
+    TemperatureUnits,
+    util as carrier_api_util,
+)
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.climate import (
     ATTR_HVAC_MODE,
@@ -1226,3 +1233,65 @@ async def test_cancel_system_vacation_reports_a_refused_write_and_can_retry(
     await _cancel_system_vacation(hass, [entity_id])
 
     assert carrier_api.systems[0].config.vacation_enabled is False
+
+
+# carrier-api builds and serializes None fan / activity values only once it
+# includes dahlb/carrier_api#197 (safely_get_enum); before that, its own
+# as_dict() fails during setup, so these tests need that release.
+NEEDS_TOLERANT_CARRIER_API = pytest.mark.skipif(
+    not hasattr(carrier_api_util, "safely_get_enum"),
+    reason="needs a carrier-api that reads unknown fan/activity values as None (carrier_api#197)",
+)
+
+
+@pytest.mark.asyncio
+@NEEDS_TOLERANT_CARRIER_API
+async def test_climate_shows_no_preset_or_fan_for_values_carrier_api_does_not_know(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Show no preset and no fan mode, not an error, for unknown values (carrier_api#197).
+
+    carrier_api reads a fan mode or activity it doesn't know as None, and drops
+    a configured activity without a type.
+    """
+    carrier_api.systems = [build_carrier_system()]
+    system = carrier_api.systems[0]
+    status_zone = system.status.zones[0]
+    config_zone = system.config.zones[0]
+    status_zone.current_status_activity_type = None
+    status_zone.fan = None
+    for activity in config_zone.activities:
+        activity.fan = None
+
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, CLIMATE_DOMAIN, ZONE_1))
+    assert state is not None
+    assert state.state != "unavailable"
+    assert state.attributes["preset_mode"] is None
+    assert state.attributes["fan_mode"] is None
+    assert None not in state.attributes["preset_modes"]
+
+
+@pytest.mark.asyncio
+@NEEDS_TOLERANT_CARRIER_API
+async def test_climate_shows_no_fan_mode_when_the_current_activity_fan_is_unknown(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Keep the preset but show no fan mode when only the activity's fan is unknown."""
+    carrier_api.systems = [build_carrier_system()]
+    system = carrier_api.systems[0]
+    current = system.config.zones[0].current_status_activity(system.status.zones[0])
+    assert current is not None
+    current.fan = None
+
+    await setup_integration()
+
+    state = hass.states.get(entity_id_for_unique_id(hass, CLIMATE_DOMAIN, ZONE_1))
+    assert state is not None
+    assert state.attributes["preset_mode"] == current.type.value
+    assert state.attributes["fan_mode"] is None
