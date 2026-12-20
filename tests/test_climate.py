@@ -846,6 +846,8 @@ async def test_climate_trusts_a_firing_burner_over_unit_off_statuses(
         ("heat", "active_heat", "on", "heating"),
         # Cooling is never reported as defrosting.
         ("cool", "active_cool", "defrost", "cooling"),
+        # A placeholder object instead of status text is not a defrost.
+        ("heat", "active_heat", {}, "heating"),
     ],
 )
 async def test_climate_reports_defrosting_while_the_outdoor_unit_defrosts(
@@ -854,7 +856,7 @@ async def test_climate_reports_defrosting_while_the_outdoor_unit_defrosts(
     setup_integration: Callable[..., Any],
     carrier_mode: str,
     conditioning: str,
-    odu_status: str,
+    odu_status: Any,
     expected_action: str,
 ) -> None:
     """Report defrosting instead of heating while the outdoor unit defrosts."""
