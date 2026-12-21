@@ -33,6 +33,9 @@ lint = [
 ]
 pytest = [
     { include-group = "ha" },
+    # Home Assistant pins habluetooth in its package_constraints.txt, which pip
+    # does not apply. Keep this in step with the homeassistant pin above.
+    "habluetooth==7.1.2",
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
