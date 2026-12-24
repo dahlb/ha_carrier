@@ -5,7 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN, HVACAction, HVACMode
+from homeassistant.components.climate import (
+    ATTR_HVAC_MODE,
+    DOMAIN as CLIMATE_DOMAIN,
+    HVACAction,
+    HVACMode,
+)
 from homeassistant.components.climate.const import (
     ATTR_TARGET_TEMP_HIGH,
     ATTR_TARGET_TEMP_LOW,
@@ -73,6 +78,80 @@ async def test_entry_level_set_temperature(
     assert name == "update_entry_level_zone"
     assert payload["serial"] == "EL123"
     assert payload["cool_set_point"] == 72
+    assert payload.get("mode") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("initial", "requested", "targets", "expected_mode", "heat", "cool"),
+    [
+        ("cool", HVACMode.HEAT, {ATTR_TEMPERATURE: 68}, "heat", 68, 78),
+        ("heat", HVACMode.COOL, {ATTR_TEMPERATURE: 74}, "cool", 62, 74),
+        (
+            "off",
+            HVACMode.HEAT_COOL,
+            {ATTR_TARGET_TEMP_LOW: 65, ATTR_TARGET_TEMP_HIGH: 75},
+            "auto",
+            65,
+            75,
+        ),
+    ],
+)
+async def test_entry_level_set_temperature_with_mode(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+    initial: str,
+    requested: HVACMode,
+    targets: dict[str, float],
+    expected_mode: str,
+    heat: float,
+    cool: float,
+) -> None:
+    """Send the requested mode and its set points together, then show the new state."""
+    entity = await _entry_level_entity(hass, carrier_api, setup_integration, mode=initial)
+    carrier_api.calls.clear()
+
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_TEMPERATURE,
+        {ATTR_ENTITY_ID: entity.entity_id, ATTR_HVAC_MODE: requested, **targets},
+        blocking=True,
+    )
+
+    assert carrier_api.calls == [
+        (
+            "update_entry_level_zone",
+            {
+                "serial": "EL123",
+                "index": 0,
+                "mode": expected_mode,
+                "heat_set_point": heat,
+                "cool_set_point": cool,
+            },
+        )
+    ]
+    state = hass.states.get(entity.entity_id)
+    assert state is not None
+    assert state.state == requested
+    for key, value in targets.items():
+        assert state.attributes[key] == value
+
+
+@pytest.mark.asyncio
+async def test_entry_level_set_temperature_rejects_unknown_mode(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Any],
+) -> None:
+    """Avoid changing either set point when the requested mode is unsupported."""
+    entity = await _entry_level_entity(hass, carrier_api, setup_integration)
+    carrier_api.calls.clear()
+
+    with pytest.raises(ServiceValidationError) as exc_info:
+        await entity.async_set_temperature(**{ATTR_HVAC_MODE: HVACMode.DRY, ATTR_TEMPERATURE: 72})
+    assert exc_info.value.translation_key == "unsupported_hvac_mode"
+    assert not carrier_api.calls
 
 
 @pytest.mark.asyncio

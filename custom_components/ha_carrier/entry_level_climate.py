@@ -7,6 +7,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.climate import (
+    ATTR_HVAC_MODE,
     ClimateEntity,
     ClimateEntityFeature,
     HVACAction,
@@ -41,6 +42,28 @@ HVAC_TO_MODE: dict[HVACMode, str] = {
     HVACMode.OFF: "off",
     HVACMode.HEAT_COOL: "auto",
 }
+
+
+def _carrier_mode(hvac_mode: HVACMode) -> str:
+    """Translate a requested Home Assistant mode to Carrier's mode string.
+
+    Args:
+        hvac_mode: Requested Home Assistant HVAC mode.
+
+    Returns:
+        The mode to send to Carrier.
+
+    Raises:
+        ServiceValidationError: Raised when the mode is unsupported.
+    """
+    mode = HVAC_TO_MODE.get(hvac_mode)
+    if mode is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="unsupported_hvac_mode",
+            translation_placeholders={"hvac_mode": str(hvac_mode)},
+        )
+    return mode
 
 
 def build_entry_level_entities(
@@ -186,7 +209,7 @@ class EntryLevelThermostat(
         return zone.heat_set_point
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Update the zone's set points.
+        """Update the zone's set points and optional mode in one request.
 
         Args:
             **kwargs: Home Assistant temperature arguments.
@@ -196,10 +219,13 @@ class EntryLevelThermostat(
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="entry_level_zone_unavailable"
             )
+        requested_mode = kwargs.get(ATTR_HVAC_MODE)
+        mode = _carrier_mode(requested_mode) if requested_mode is not None else None
         cool_set_point = zone.cool_set_point
         heat_set_point = zone.heat_set_point
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is not None:
-            if self.hvac_mode == HVACMode.HEAT:
+            target_mode = requested_mode if requested_mode is not None else self.hvac_mode
+            if target_mode == HVACMode.HEAT:
                 heat_set_point = temperature
             else:
                 cool_set_point = temperature
@@ -213,10 +239,13 @@ class EntryLevelThermostat(
                 self.coordinator.api_connection.update_entry_level_zone,
                 self._serial,
                 self._index,
+                mode=mode,
                 cool_set_point=cool_set_point,
                 heat_set_point=heat_set_point,
             ),
         )
+        if mode is not None:
+            zone.mode = mode
         zone.cool_set_point = cool_set_point
         zone.heat_set_point = heat_set_point
         self.async_write_ha_state()
@@ -230,13 +259,7 @@ class EntryLevelThermostat(
         Raises:
             ServiceValidationError: Raised when the mode is unsupported.
         """
-        mode = HVAC_TO_MODE.get(hvac_mode)
-        if mode is None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="unsupported_hvac_mode",
-                translation_placeholders={"hvac_mode": str(hvac_mode)},
-            )
+        mode = _carrier_mode(hvac_mode)
         await self.coordinator.async_perform_api_call(
             "set entry-level mode",
             partial(
