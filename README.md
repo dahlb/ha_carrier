@@ -13,7 +13,7 @@
 | custom\_components/ha\_carrier/coordinator.py           |      303 |        1 |       94 |        1 |     99% |416-\>418, 774 |
 | custom\_components/ha\_carrier/diagnostics.py           |       40 |        0 |        8 |        1 |     98% | 120-\>103 |
 | custom\_components/ha\_carrier/entity.py                |      114 |        1 |       38 |        1 |     99% |        66 |
-| custom\_components/ha\_carrier/entry\_level\_climate.py |      127 |        0 |       36 |        0 |    100% |           |
+| custom\_components/ha\_carrier/entry\_level\_climate.py |      135 |        0 |       38 |        0 |    100% |           |
 | custom\_components/ha\_carrier/exceptions.py            |        2 |        0 |        0 |        0 |    100% |           |
 | custom\_components/ha\_carrier/migrate.py               |      243 |        1 |      120 |        8 |     98% |222, 271-\>280, 345-\>352, 416-\>419, 421-\>423, 423-\>426, 438-\>453, 464-\>453 |
 | custom\_components/ha\_carrier/resiliency.py            |      102 |        0 |       30 |        0 |    100% |           |
@@ -21,7 +21,7 @@
 | custom\_components/ha\_carrier/sensor.py                |      422 |        0 |       76 |        0 |    100% |           |
 | custom\_components/ha\_carrier/services.py              |       24 |        0 |        0 |        0 |    100% |           |
 | custom\_components/ha\_carrier/util.py                  |       78 |        0 |       34 |        0 |    100% |           |
-| **TOTAL**                                               | **2295** |    **7** |  **648** |   **16** | **99%** |           |
+| **TOTAL**                                               | **2303** |    **7** |  **650** |   **16** | **99%** |           |
 
 
 ## Setup coverage badge
