@@ -303,7 +303,7 @@ template:
 - **Changes can briefly bounce back.** After a change, Carrier's cloud sometimes replays the old value. For five minutes after a write the integration keeps showing what you set; a full refresh is postponed until then.
 - **Humidity targets.** The target humidity is the heating humidifier target only, from 0% (off) to 45% in steps of 5%; other values are rounded to the nearest step.
 - **Energy data is not real time.** Energy sensors report yesterday, last month and year to date, refreshed every 30 minutes (or at the full refresh interval if lower). There is no live power reading.
-- **Smart Thermostats (entry-level) have fewer features.** They get a climate entity with Off, Cool, Heat and Heat/Cool and their set points, but no presets, fan modes, holds, schedule services or sensors.
+- **Smart Thermostats (entry-level) have fewer features.** They get a climate entity with Off, Cool, Heat and Heat/Cool and their set points, but no presets, fan modes, holds, schedule services or sensors. For these thermostats, `climate.set_temperature` accepts an optional `hvac_mode` to switch modes and set the new target in one request.
 - **New and removed thermostats** are picked up on the next full refresh, not instantly.
 - **Outdoor temperature** is reported by Carrier in Fahrenheit regardless of the thermostat's unit setting; Home Assistant converts it for display.
 
