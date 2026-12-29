@@ -93,6 +93,7 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 ### Controls
 
 - **Heat Source** select: choose between gas heat only, heat pump only, or system-controlled (on dual-fuel and hybrid systems)
+- **Ventilation Heating Speed** and **Ventilation Cooling Speed** selects (systems with a ventilator, ERV/HRV): the ventilator speed (low or high) the Home profile uses while heating and while cooling. Carrier doesn't push a change made at the thermostat or in the Carrier app for these, so such a change shows up at the next full refresh.
 
 ### Other
 

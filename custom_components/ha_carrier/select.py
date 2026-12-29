@@ -1,12 +1,15 @@
-"""Expose Carrier heat source selection as Home Assistant select entities."""
+"""Expose Carrier heat source and ventilator speed selection as Home Assistant select entities."""
 
 from __future__ import annotations
 
 from functools import partial
 import logging
+from typing import Literal
 
-from carrier_api.const import HeatSourceTypes
+from carrier_api import System
+from carrier_api.const import HeatSourceTypes, VentilationSpeeds
 from homeassistant.components.select import SelectEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -20,6 +23,7 @@ from .const import (
 )
 from .coordinator import CarrierDataUpdateCoordinator
 from .entity import CarrierEntity, async_add_entities_for_systems
+from .util import set_raw_config_value
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
@@ -32,7 +36,7 @@ async def async_setup_entry(
     config_entry: ConfigEntryCarrier,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Create and register heat source select entities for each system.
+    """Create and register heat source and ventilator speed select entities for each system.
 
     Args:
         hass: Home Assistant instance.
@@ -40,15 +44,29 @@ async def async_setup_entry(
         async_add_entities: Callback used to register entity instances.
     """
     coordinator = config_entry.runtime_data
-    async_add_entities_for_systems(
-        config_entry,
-        async_add_entities,
-        lambda system: (
-            [HeatSourceSelect(coordinator=coordinator, system_serial=system.profile.serial)]
-            if system.supports_heat()
-            else []
-        ),
-    )
+
+    def build(system: System) -> list[CarrierSelect]:
+        """Return the select entities one system supports.
+
+        Args:
+            system: Carrier system to build entities for.
+
+        Returns:
+            list[CarrierSelect]: Heat source for heat-capable systems, and the
+            ventilator speeds for systems with a ventilator.
+        """
+        serial = system.profile.serial
+        entities: list[CarrierSelect] = []
+        if system.supports_heat():
+            entities.append(HeatSourceSelect(coordinator=coordinator, system_serial=serial))
+        if system.config.ventilator_enabled:
+            entities.extend(
+                VentilationSpeedSelect(coordinator=coordinator, system_serial=serial, mode=mode)
+                for mode in ("heating", "cooling")
+            )
+        return entities
+
+    async_add_entities_for_systems(config_entry, async_add_entities, build)
 
 
 class CarrierSelect(CarrierEntity, SelectEntity):
@@ -180,4 +198,78 @@ class HeatSourceSelect(CarrierSelect):
             ),
         )
         self.carrier_system.config.heat_source = new_heat_source.value
+        self._write_local_state()
+
+
+class VentilationSpeedSelect(CarrierSelect):
+    """Select entity for the Home profile's ventilator (ERV/HRV) speed while heating or cooling."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_options: list[str]
+
+    def __init__(
+        self,
+        coordinator: CarrierDataUpdateCoordinator,
+        system_serial: str,
+        mode: Literal["heating", "cooling"],
+    ) -> None:
+        """Initialize a ventilator speed select for heating or cooling.
+
+        Args:
+            coordinator: Coordinator that provides Carrier system state.
+            system_serial: Unique Carrier system serial number.
+            mode: Whether this select sets the speed used while heating or while
+                cooling.
+        """
+        self._mode = mode
+        self._attr_translation_key = f"ventilation_{mode}_speed"
+        self._attr_options = [speed.value for speed in VentilationSpeeds]
+        super().__init__(f"Ventilation {mode.title()} Speed", coordinator, system_serial)
+
+    def _update_entity_attrs(self) -> None:
+        """Update the current speed from the Home ventilation settings."""
+        ventilation = self.carrier_system.config.home_ventilation
+        speed = None
+        if ventilation is not None:
+            speed = (
+                ventilation.heating_speed if self._mode == "heating" else ventilation.cooling_speed
+            )
+        self._attr_current_option = speed if speed in self._attr_options else None
+        self._attr_available = self._attr_current_option is not None
+
+    async def async_select_option(self, option: str) -> None:
+        """Write a new ventilator speed to the Carrier system.
+
+        Args:
+            option: Selected speed option.
+
+        Raises:
+            ServiceValidationError: Raised when the option is not a known speed.
+        """
+        if option not in self._attr_options:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unsupported_ventilation_speed",
+                translation_placeholders={"option": option},
+            )
+        speed = VentilationSpeeds(option)
+        await self.coordinator.async_perform_api_call(
+            f"set ventilation {self._mode} speed",
+            partial(
+                self.coordinator.api_connection.set_ventilation,
+                system_serial=self.carrier_system.profile.serial,
+                **{f"{self._mode}_speed": speed},
+            ),
+        )
+        config = self.carrier_system.config
+        if config.home_ventilation is not None:
+            if self._mode == "heating":
+                config.home_ventilation.heating_speed = speed.value
+            else:
+                config.home_ventilation.cooling_speed = speed.value
+        # Carrier sends no websocket config message for a ventilator speed
+        # change, while every other config message rebuilds Config from the raw
+        # payload: keep the new speed there too, or that message reverts it.
+        field = "ventspdhtg" if self._mode == "heating" else "ventspdclg"
+        set_raw_config_value(config, f"humidityHome.{field}", speed.value)
         self._write_local_state()

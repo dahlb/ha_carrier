@@ -289,6 +289,10 @@ class FakeCarrierApiConnection:
             ("set_heat_source", {"system_serial": system_serial, "heat_source": heat_source})
         )
 
+    async def set_ventilation(self, *, system_serial: str, **speeds: Any) -> None:
+        """Record a ventilator speed write."""
+        self.calls.append(("set_ventilation", {"system_serial": system_serial, **speeds}))
+
     def _system(self, system_serial: str) -> System:
         """Return one fake Carrier system by serial.
 
@@ -471,7 +475,13 @@ def build_carrier_system(
         "cfguv": "on",
         "cfghumid": "on",
         "cfgvent": "on",
-        "humidityHome": {"rhtg": 7},
+        "humidityHome": {
+            "rhtg": 7,
+            "venthtg": "auto",
+            "ventspdhtg": "low",
+            "ventclg": "auto",
+            "ventspdclg": "high",
+        },
         "vacmaxt": 82,
         "vacmint": 60,
         "vacfan": "off",

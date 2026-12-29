@@ -106,6 +106,20 @@
     "select": {
       "heat_source": {
         "name": "Heat Source"
+      },
+      "ventilation_heating_speed": {
+        "name": "Ventilation heating speed",
+        "state": {
+          "low": "Low",
+          "high": "High"
+        }
+      },
+      "ventilation_cooling_speed": {
+        "name": "Ventilation cooling speed",
+        "state": {
+          "low": "Low",
+          "high": "High"
+        }
       }
     },
     "sensor": {
@@ -270,6 +284,9 @@
     },
     "unsupported_hvac_mode": {
       "message": "Unsupported HVAC mode: {hvac_mode}"
+    },
+    "unsupported_ventilation_speed": {
+      "message": "Unsupported ventilation speed: {option}"
     }
   },
   "services": {

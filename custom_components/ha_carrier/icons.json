@@ -52,6 +52,12 @@
     "select": {
       "heat_source": {
         "default": "mdi:heat-pump"
+      },
+      "ventilation_heating_speed": {
+        "default": "mdi:hvac"
+      },
+      "ventilation_cooling_speed": {
+        "default": "mdi:hvac"
       }
     },
     "sensor": {
