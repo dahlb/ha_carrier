@@ -17,6 +17,7 @@ from carrier_api import (
     ConfigZone,
     Energy,
     EntryLevelSystem,
+    Status,
     StatusZone,
     System,
 )
@@ -46,6 +47,7 @@ from .const import (
     TRANSIENT_FAILURE_THRESHOLD,
     UNAUTHORIZED_RETRY_INTERVALS_MINUTES,
     UNAUTHORIZED_RETRY_THRESHOLD,
+    WEBSOCKET_READING_MAX_AGE_MINUTES,
     WRITE_RETRY_BASE_DELAY_SECONDS,
     WRITE_RETRY_MAX_DELAY_SECONDS,
 )
@@ -65,6 +67,10 @@ _LOGGER: logging.Logger = logging.getLogger(__name__)
 DEFAULT_FULL_REFRESH_INTERVAL = timedelta(minutes=DEFAULT_FULL_REFRESH_INTERVAL_MINUTES)
 DEFAULT_POLL_INTERVAL = timedelta(minutes=DEFAULT_UPDATE_INTERVAL_MINUTES)
 POST_WRITE_INTERCEPT_WINDOW = timedelta(minutes=POST_WRITE_INTERCEPT_WINDOW_MINUTES)
+WEBSOCKET_READING_MAX_AGE = timedelta(minutes=WEBSOCKET_READING_MAX_AGE_MINUTES)
+
+# Raw status objects that hold the indoor and outdoor unit readings.
+UNIT_KEYS: tuple[str, ...] = ("idu", "odu")
 
 REFRESH_RETRY_POLICY = RetryPolicy(
     name="carrier-refresh",
@@ -163,6 +169,34 @@ def is_device_message(message: str) -> bool:
     return body.get("deviceId") is not None or body.get("serial") is not None
 
 
+def unit_reading_keys(message: str) -> tuple[str | None, set[tuple[str, str]]]:
+    """Return the device a websocket message names and the unit readings it carries.
+
+    ``diagnostic-device-info`` messages hold their ``idu`` and ``odu`` readings
+    under ``value``; ``InfinityStatus`` messages hold them at the top level.
+
+    Args:
+        message: Raw websocket payload of a device message (see
+            ``is_device_message``).
+
+    Returns:
+        tuple[str | None, set[tuple[str, str]]]: The system serial, and a
+            ``(unit key, field name)`` pair for each reading.
+    """
+    body = unwrap_envelope(loads(message))
+    serial = body.get("deviceId")
+    if serial is None:
+        serial = body.get("serial")
+    value = body.get("value")
+    sections = value if isinstance(value, dict) else body
+    return serial, {
+        (unit_key, field)
+        for unit_key in UNIT_KEYS
+        if isinstance(sections.get(unit_key), dict)
+        for field in sections[unit_key]
+    }
+
+
 type SystemSnapshots = list[dict[str, Any]]
 """Serialized copies of every tracked system (``System.as_dict()``), in order."""
 
@@ -220,6 +254,9 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         # Keyed by (system serial, zone id); a None zone id holds the system's
         # ModeGuard and a zone id holds that zone's ZoneGuard.
         self._intercept_guards: dict[tuple[str, str | None], ModeGuard | ZoneGuard] = {}
+        # When a websocket message last carried each unit reading, keyed by
+        # (system serial, unit key, field name). See _keep_websocket_readings.
+        self._unit_readings_received: dict[tuple[str, str, str], datetime] = {}
 
         super().__init__(
             hass,
@@ -596,7 +633,7 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
                     self.systems.append(fresh_system)
                 else:
                     existing.profile = fresh_system.profile
-                    existing.status = fresh_system.status
+                    existing.status = self._keep_websocket_readings(existing, fresh_system.status)
                     existing.config = fresh_system.config
                     existing.energy = fresh_system.energy
 
@@ -623,6 +660,51 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         # A full read is authoritative; end every post-write guard so re-assert
         # cannot fight freshly-read truth.
         self._intercept_guards = {}
+
+    def _keep_websocket_readings(self, existing: System, fresh: Status) -> Status:
+        """Return a freshly loaded status with recent websocket-only readings kept.
+
+        Carrier's systems query doesn't return every unit reading. The gas valve,
+        inducer speed and several outdoor unit readings arrive only in websocket
+        messages, so replacing the status outright would lose them until the next
+        such message. A field the fresh payload has, even as null, always wins.
+
+        Readings that no message carried within ``WEBSOCKET_READING_MAX_AGE`` are
+        dropped, as are all of them while the thermostat is offline, so a silent
+        websocket cannot leave a burner showing as firing indefinitely.
+
+        Args:
+            existing: Tracked system that holds the current status.
+            fresh: Status loaded by the full refresh.
+
+        Returns:
+            Status: The fresh status, rebuilt when there are readings to keep.
+        """
+        if fresh.is_disconnected:
+            return fresh
+        oldest = datetime.now(UTC) - WEBSOCKET_READING_MAX_AGE
+        kept_units: dict[str, dict[str, Any]] = {}
+        for unit_key in UNIT_KEYS:
+            current_unit = existing.status.raw.get(unit_key)
+            fresh_unit = fresh.raw.get(unit_key)
+            if not isinstance(current_unit, dict) or not isinstance(fresh_unit, dict):
+                continue
+            kept = {
+                field: current_unit[field]
+                for field in current_unit.keys() - fresh_unit.keys()
+                if (
+                    received := self._unit_readings_received.get(
+                        (existing.profile.serial, unit_key, field)
+                    )
+                )
+                is not None
+                and received >= oldest
+            }
+            if kept:
+                kept_units[unit_key] = {**fresh_unit, **kept}
+        if not kept_units:
+            return fresh
+        return Status({**fresh.raw, **kept_units})
 
     async def _async_energy_refresh(self) -> None:
         """Refresh energy data while accounting for failures once per cycle.
@@ -915,6 +997,10 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
 
         if is_device_message(message):
             self.timestamp_websocket = datetime.now(UTC)
+            serial, reading_keys = unit_reading_keys(message)
+            if serial is not None:
+                for unit_key, field in reading_keys:
+                    self._unit_readings_received[serial, unit_key, field] = self.timestamp_websocket
         _LOGGER.debug("websocket updated system")
         self._log_system_snapshots()
         if self._in_post_write_intercept():

@@ -46,6 +46,7 @@ from .conftest import (
     PASSWORD,
     USERNAME,
     FakeCarrierApiConnection,
+    build_carrier_system,
     entity_id_for_unique_id,
 )
 
@@ -365,3 +366,41 @@ async def _async_unload_loaded_entry(
     if config_entry.state is ConfigEntryState.LOADED:
         assert await hass.config_entries.async_unload(config_entry.entry_id)
         await hass.async_block_till_done()
+
+
+@pytest.mark.asyncio
+async def test_burner_stays_available_across_a_scheduled_full_refresh(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    setup_integration: Callable[..., Awaitable[ConfigEntry]],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Keep the burner state when a full refresh lacks the websocket-only readings.
+
+    Regression test for dahlb/ha_carrier#551: Carrier's systems query doesn't
+    return the gas valve or inducer speed, so each full refresh made the burner
+    sensor unavailable until the next diagnostic-device-info message.
+    """
+    await setup_integration(options={CONF_FULL_REFRESH_INTERVAL: 5})
+    burner = entity_id_for_unique_id(hass, "binary_sensor", "abc123_burner")
+    websocket_callback = carrier_api.api_websocket.callbacks[0]
+    await websocket_callback(
+        '{"deviceId": "ABC123", "messageType": "diagnostic-device-info",'
+        ' "value": {"idu": {"gasvalve": true, "inducerrpm": 2460}}}'
+    )
+    await hass.async_block_till_done()
+    state = hass.states.get(burner)
+    assert state is not None
+    assert state.state == "on"
+
+    # Every load parses a new payload; it has only what the systems query returns.
+    carrier_api.systems = [build_carrier_system(name="Refreshed")]
+    carrier_api.calls.clear()
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    assert ("load_data", {}) in carrier_api.calls
+    state = hass.states.get(burner)
+    assert state is not None
+    assert state.state == "on"

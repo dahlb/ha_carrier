@@ -82,7 +82,7 @@ The integration adds a Home Assistant device per Carrier system, with entities f
 - System online / offline
 - Humidifier currently running *(when installed)*
 - Zone occupancy *(when occupancy sensing is enabled on the thermostat)*
-- Furnace burner firing (*on furnaces* — from the gas valve when the thermostat reports it, otherwise from the inducer, which also runs for the short purge before and after each burn; Carrier only reports these in diagnostic websocket messages, so it can stay unavailable on some systems)
+- Furnace burner firing (*on furnaces* — from the gas valve when the thermostat reports it, otherwise from the inducer, which also runs for the short purge before and after each burn; Carrier only reports these in diagnostic websocket messages, so it can stay unavailable on some systems, and becomes unavailable at a full refresh when no such message arrived in the last 30 minutes)
 - Indoor unit (furnace / fan coil) lockout (*diagnostic; disabled by default*)
 - Outdoor unit lockout (*diagnostic; disabled by default*, on systems with an outdoor unit)
 
