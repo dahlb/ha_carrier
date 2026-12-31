@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import logging
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from carrier_api import (
     ActivityTypes,
@@ -1237,6 +1237,7 @@ def _bare_coordinator(
     coordinator.systems = [build_carrier_system()]
     coordinator.entry_level_systems = []
     coordinator._intercept_guards = {}
+    coordinator._unit_readings_received = {}
     coordinator.websocket_data_updater = None
     coordinator.resiliency = ResiliencyState(
         unauthorized_threshold=UNAUTHORIZED_RETRY_THRESHOLD,
@@ -1508,14 +1509,17 @@ async def test_request_full_refresh_marks_data_dirty_and_refreshes(
     assert calls == [expected_call]
 
 
-def _coordinator_for_refresh(
-    carrier_api: FakeCarrierApiConnection, **fresh: Any
-) -> CarrierDataUpdateCoordinator:
+GAS_VALVE_OPEN_MESSAGE = (
+    '{"deviceId": "ABC123", "messageType": "diagnostic-device-info",'
+    ' "value": {"idu": {"gasvalve": true}}}'
+)
+
+
+def _coordinator_for_refresh(carrier_api: FakeCarrierApiConnection) -> CarrierDataUpdateCoordinator:
     """Return a coordinator tracking one system, with a fresh copy ready to load.
 
     Args:
         carrier_api: Fake API connection that will return the fresh system.
-        **fresh: ``build_carrier_system`` arguments for the fresh system.
 
     Returns:
         CarrierDataUpdateCoordinator: Coordinator that applies websocket messages.
@@ -1523,9 +1527,8 @@ def _coordinator_for_refresh(
     coordinator = _bare_coordinator(carrier_api)
     coordinator._websocket_initialized = True
     coordinator._data_flush = False
-    coordinator._unit_readings_received = {}
     coordinator.websocket_data_updater = WebsocketDataUpdater(systems=coordinator.systems)
-    carrier_api.systems = [build_carrier_system(**fresh)]
+    carrier_api.systems = [build_carrier_system()]
     return coordinator
 
 
@@ -1580,37 +1583,30 @@ async def test_full_refresh_keeps_websocket_only_unit_readings(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("reading_age", "fresh", "fresh_idu"),
+    ("reading_age", "fresh_status"),
     [
-        pytest.param(
-            timedelta(minutes=WEBSOCKET_READING_MAX_AGE_MINUTES, seconds=1), {}, {}, id="old"
-        ),
-        pytest.param(timedelta(0), {"disconnected": True}, {}, id="thermostat-offline"),
-        pytest.param(timedelta(0), {}, {"gasvalve": None}, id="fresh-null-wins"),
-        pytest.param(timedelta(0), {}, None, id="no-fresh-indoor-unit"),
+        pytest.param(timedelta(minutes=WEBSOCKET_READING_MAX_AGE_MINUTES, seconds=1), {}, id="old"),
+        pytest.param(timedelta(0), {"isDisconnected": True}, id="thermostat-offline"),
+        pytest.param(timedelta(0), {"idu": {"gasvalve": None}}, id="fresh-null-wins"),
+        pytest.param(timedelta(0), {"idu": None}, id="no-fresh-indoor-unit"),
     ],
 )
 async def test_full_refresh_drops_untrusted_websocket_readings(
     carrier_api: FakeCarrierApiConnection,
     freezer: FrozenDateTimeFactory,
     reading_age: timedelta,
-    fresh: dict[str, Any],
-    fresh_idu: dict[str, Any] | None,
+    fresh_status: dict[str, Any],
 ) -> None:
     """Drop websocket-only readings that are old or that the fresh status overrules.
 
     An ``InfinityStatus`` message without the gas valve arrives just before the
     refresh, so a live websocket alone doesn't keep an old reading.
     """
-    coordinator = _coordinator_for_refresh(carrier_api, **fresh)
-    fresh_raw = carrier_api.systems[0].status.raw
-    fresh_raw["idu"] = None if fresh_idu is None else {**fresh_raw["idu"], **fresh_idu}
-    carrier_api.systems[0].status = Status(fresh_raw)
+    coordinator = _coordinator_for_refresh(carrier_api)
+    fresh_system = carrier_api.systems[0]
+    fresh_system.status = Status({**fresh_system.status.raw, **fresh_status})
     with patch.object(coordinator, "async_update_listeners", lambda: None):
-        await coordinator.updated_callback(
-            '{"deviceId": "ABC123", "messageType": "diagnostic-device-info",'
-            ' "value": {"idu": {"gasvalve": true}}}'
-        )
+        await coordinator.updated_callback(GAS_VALVE_OPEN_MESSAGE)
         freezer.tick(reading_age)
         await coordinator.updated_callback(
             '{"deviceId": "ABC123", "messageType": "InfinityStatus", "idu": {"opstat": "off"}}'
@@ -1620,3 +1616,27 @@ async def test_full_refresh_drops_untrusted_websocket_readings(
 
     indoor_unit = coordinator.systems[0].status.indoor_unit
     assert indoor_unit is None or indoor_unit.burner_firing is None
+
+
+@pytest.mark.asyncio
+async def test_unapplied_message_does_not_keep_the_reading_it_replaced(
+    carrier_api: FakeCarrierApiConnection,
+) -> None:
+    """Drop a reading at the next full refresh when a message updating it failed to parse."""
+    coordinator = _coordinator_for_refresh(carrier_api)
+    with (
+        patch.object(coordinator, "async_update_listeners", lambda: None),
+        patch.object(coordinator, "async_request_full_refresh", AsyncMock()) as request_refresh,
+    ):
+        await coordinator.updated_callback(GAS_VALVE_OPEN_MESSAGE)
+        await coordinator.updated_callback(
+            '{"deviceId": "ABC123", "messageType": "InfinityStatus", "cfgem": "unknown",'
+            ' "idu": {"gasvalve": false}}'
+        )
+    request_refresh.assert_awaited_once_with()
+
+    await coordinator._async_full_refresh()
+
+    indoor_unit = coordinator.systems[0].status.indoor_unit
+    assert indoor_unit is not None
+    assert indoor_unit.burner_firing is None

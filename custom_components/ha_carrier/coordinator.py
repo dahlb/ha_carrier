@@ -71,6 +71,7 @@ WEBSOCKET_READING_MAX_AGE = timedelta(minutes=WEBSOCKET_READING_MAX_AGE_MINUTES)
 
 # Raw status objects that hold the indoor and outdoor unit readings.
 UNIT_KEYS: tuple[str, ...] = ("idu", "odu")
+NEVER_RECEIVED = datetime.min.replace(tzinfo=UTC)
 
 REFRESH_RETRY_POLICY = RetryPolicy(
     name="carrier-refresh",
@@ -146,8 +147,8 @@ class ZoneGuard:
     cool_set_point: float
 
 
-def is_device_message(message: str) -> bool:
-    """Return True when a websocket message is addressed to a Carrier device.
+def parse_device_message(message: str) -> tuple[str, dict[str, Any]] | None:
+    """Parse a websocket message that is addressed to a Carrier device.
 
     Carrier answers each keepalive with an empty ``{}`` that carries no device
     id and no data. Only messages that name a device can update a system.
@@ -156,40 +157,38 @@ def is_device_message(message: str) -> bool:
         message: Raw websocket payload string.
 
     Returns:
-        bool: True when the (possibly envelope-wrapped) message has a
-            ``deviceId`` or ``serial``.
+        tuple[str, dict[str, Any]] | None: The message's ``deviceId`` or
+            ``serial`` and its body, unwrapped from any envelope, or None when
+            the message names no device.
     """
     try:
         message_json = loads(message)
     except JSONDecodeError:
-        return False
+        return None
     if not isinstance(message_json, dict):
-        return False
+        return None
     body = unwrap_envelope(message_json)
-    return body.get("deviceId") is not None or body.get("serial") is not None
+    serial = body.get("deviceId")
+    if serial is None:
+        serial = body.get("serial")
+    return None if serial is None else (serial, body)
 
 
-def unit_reading_keys(message: str) -> tuple[str | None, set[tuple[str, str]]]:
-    """Return the device a websocket message names and the unit readings it carries.
+def unit_reading_keys(body: dict[str, Any]) -> set[tuple[str, str]]:
+    """Return which unit readings a websocket message body carries.
 
     ``diagnostic-device-info`` messages hold their ``idu`` and ``odu`` readings
     under ``value``; ``InfinityStatus`` messages hold them at the top level.
 
     Args:
-        message: Raw websocket payload of a device message (see
-            ``is_device_message``).
+        body: Message body from ``parse_device_message``.
 
     Returns:
-        tuple[str | None, set[tuple[str, str]]]: The system serial, and a
-            ``(unit key, field name)`` pair for each reading.
+        set[tuple[str, str]]: A ``(unit key, field name)`` pair for each reading.
     """
-    body = unwrap_envelope(loads(message))
-    serial = body.get("deviceId")
-    if serial is None:
-        serial = body.get("serial")
     value = body.get("value")
     sections = value if isinstance(value, dict) else body
-    return serial, {
+    return {
         (unit_key, field)
         for unit_key in UNIT_KEYS
         if isinstance(sections.get(unit_key), dict)
@@ -683,7 +682,8 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         if fresh.is_disconnected:
             return fresh
         oldest = datetime.now(UTC) - WEBSOCKET_READING_MAX_AGE
-        kept_units: dict[str, dict[str, Any]] = {}
+        serial = existing.profile.serial
+        raw = dict(fresh.raw)
         for unit_key in UNIT_KEYS:
             current_unit = existing.status.raw.get(unit_key)
             fresh_unit = fresh.raw.get(unit_key)
@@ -692,19 +692,11 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
             kept = {
                 field: current_unit[field]
                 for field in current_unit.keys() - fresh_unit.keys()
-                if (
-                    received := self._unit_readings_received.get(
-                        (existing.profile.serial, unit_key, field)
-                    )
-                )
-                is not None
-                and received >= oldest
+                if self._unit_readings_received.get((serial, unit_key, field), NEVER_RECEIVED)
+                >= oldest
             }
-            if kept:
-                kept_units[unit_key] = {**fresh_unit, **kept}
-        if not kept_units:
-            return fresh
-        return Status({**fresh.raw, **kept_units})
+            raw[unit_key] = {**fresh_unit, **kept}
+        return fresh if raw == fresh.raw else Status(raw)
 
     async def _async_energy_refresh(self) -> None:
         """Refresh energy data while accounting for failures once per cycle.
@@ -976,16 +968,22 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         so the keepalive replies Carrier sends every minute do not make a
         silent feed look live.
 
+        A unit reading counts as received only when its message was applied. When
+        applying it failed, the stored value is known to be out of date, so its
+        receive time is forgotten and the next full refresh drops it.
+
         Args:
             message: Raw websocket payload string.
 
         Returns:
             None: Listener state is refreshed in-place.
         """
+        message_applied = self.websocket_data_updater is not None
         if self.websocket_data_updater is not None:
             try:
                 await self.websocket_data_updater.message_handler(message)
             except (ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+                message_applied = False
                 # assuming partial message and flushing data
                 _LOGGER.debug(
                     "Failed to decode websocket message: %s",
@@ -995,12 +993,16 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         else:
             _LOGGER.debug("websocket update received before websocket_data_updater was initialized")
 
-        if is_device_message(message):
+        device_message = parse_device_message(message)
+        if device_message is not None:
+            serial, body = device_message
             self.timestamp_websocket = datetime.now(UTC)
-            serial, reading_keys = unit_reading_keys(message)
-            if serial is not None:
-                for unit_key, field in reading_keys:
-                    self._unit_readings_received[serial, unit_key, field] = self.timestamp_websocket
+            for unit_key, field in unit_reading_keys(body):
+                reading = (serial, unit_key, field)
+                if message_applied:
+                    self._unit_readings_received[reading] = self.timestamp_websocket
+                else:
+                    self._unit_readings_received.pop(reading, None)
         _LOGGER.debug("websocket updated system")
         self._log_system_snapshots()
         if self._in_post_write_intercept():
