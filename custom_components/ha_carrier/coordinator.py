@@ -669,8 +669,9 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
         such message. A field the fresh payload has, even as null, always wins.
 
         Readings that no message carried within ``WEBSOCKET_READING_MAX_AGE`` are
-        dropped, as are all of them while the thermostat is offline, so a silent
-        websocket cannot leave a burner showing as firing indefinitely.
+        dropped, as are all of them while the thermostat is offline or after the
+        websocket failed (see ``async_recover_from_websocket_failure``), so a
+        silent websocket cannot leave a burner showing as firing indefinitely.
 
         Args:
             existing: Tracked system that holds the current status.
@@ -873,6 +874,18 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
             await self.async_refresh()
         else:
             await self.async_request_refresh()
+
+    async def async_recover_from_websocket_failure(self) -> None:
+        """Request a full refresh that drops every websocket-only unit reading.
+
+        The failed websocket may have missed the message saying a burner shut
+        off, so those readings can't be trusted until a new message carries
+        them. Carrier closing the websocket normally is not a failure: it
+        reconnects right away, and dropping the readings then would make their
+        entities unavailable at every routine close.
+        """
+        self._unit_readings_received.clear()
+        await self.async_request_full_refresh()
 
     def system(self, system_serial: str) -> System | None:
         """Return the tracked system matching a Carrier serial.

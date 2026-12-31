@@ -239,7 +239,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntryCarrie
                         delay,
                         attempt + 1,
                     )
-                    await coordinator.async_request_full_refresh()
+                    await coordinator.async_recover_from_websocket_failure()
                     await asyncio.sleep(delay)
                     attempt += 1
                     if is_unauthorized_error(
@@ -263,7 +263,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntryCarrie
                         attempt + 1,
                         exc_info=error,
                     )
-                    await coordinator.async_request_full_refresh()
+                    await coordinator.async_recover_from_websocket_failure()
                     await asyncio.sleep(delay)
                     attempt += 1
                 else:

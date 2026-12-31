@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from inspect import isawaitable
 from unittest.mock import AsyncMock, patch
 
 from carrier_api import CarrierApiConnectionError
+from carrier_api.errors import CarrierApiWebsocketError
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.components.climate import (
@@ -26,7 +28,7 @@ from homeassistant.const import ATTR_ENTITY_ID, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.helpers.update_coordinator import REQUEST_REFRESH_DEFAULT_COOLDOWN, UpdateFailed
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
@@ -368,6 +370,33 @@ async def _async_unload_loaded_entry(
         await hass.async_block_till_done()
 
 
+async def _start_burner(hass: HomeAssistant, carrier_api: FakeCarrierApiConnection) -> str:
+    """Report the burner firing over the websocket, and queue a fresh system to load.
+
+    Every load parses a new payload with only what Carrier's systems query
+    returns, which excludes the gas valve and inducer speed.
+
+    Args:
+        hass: Home Assistant instance with the integration set up.
+        carrier_api: Fake Carrier API connection.
+
+    Returns:
+        str: Entity ID of the burner sensor, which is on.
+    """
+    burner = entity_id_for_unique_id(hass, "binary_sensor", "abc123_burner")
+    await carrier_api.api_websocket.callbacks[0](
+        '{"deviceId": "ABC123", "messageType": "diagnostic-device-info",'
+        ' "value": {"idu": {"gasvalve": true, "inducerrpm": 2460}}}'
+    )
+    await hass.async_block_till_done()
+    state = hass.states.get(burner)
+    assert state is not None
+    assert state.state == "on"
+    carrier_api.systems = [build_carrier_system(name="Refreshed")]
+    carrier_api.calls.clear()
+    return burner
+
+
 @pytest.mark.asyncio
 async def test_burner_stays_available_across_a_scheduled_full_refresh(
     hass: HomeAssistant,
@@ -377,25 +406,12 @@ async def test_burner_stays_available_across_a_scheduled_full_refresh(
 ) -> None:
     """Keep the burner state when a full refresh lacks the websocket-only readings.
 
-    Regression test for dahlb/ha_carrier#551: Carrier's systems query doesn't
-    return the gas valve or inducer speed, so each full refresh made the burner
+    Regression test for dahlb/ha_carrier#551: each full refresh made the burner
     sensor unavailable until the next diagnostic-device-info message.
     """
     await setup_integration(options={CONF_FULL_REFRESH_INTERVAL: 5})
-    burner = entity_id_for_unique_id(hass, "binary_sensor", "abc123_burner")
-    websocket_callback = carrier_api.api_websocket.callbacks[0]
-    await websocket_callback(
-        '{"deviceId": "ABC123", "messageType": "diagnostic-device-info",'
-        ' "value": {"idu": {"gasvalve": true, "inducerrpm": 2460}}}'
-    )
-    await hass.async_block_till_done()
-    state = hass.states.get(burner)
-    assert state is not None
-    assert state.state == "on"
+    burner = await _start_burner(hass, carrier_api)
 
-    # Every load parses a new payload; it has only what the systems query returns.
-    carrier_api.systems = [build_carrier_system(name="Refreshed")]
-    carrier_api.calls.clear()
     freezer.tick(timedelta(minutes=5, seconds=1))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -404,3 +420,42 @@ async def test_burner_stays_available_across_a_scheduled_full_refresh(
     state = hass.states.get(burner)
     assert state is not None
     assert state.state == "on"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("connection_end", "expected"),
+    [
+        pytest.param(CarrierApiWebsocketError("lost"), "unavailable", id="connection-failed"),
+        pytest.param(KeyError("id"), "unavailable", id="data-error"),
+        # Carrier closing the websocket is routine, and it reconnects right away.
+        pytest.param(None, "on", id="closed-normally"),
+    ],
+)
+async def test_burner_clears_only_when_the_websocket_fails(
+    hass: HomeAssistant,
+    carrier_api: FakeCarrierApiConnection,
+    monkeypatch: pytest.MonkeyPatch,
+    setup_integration: Callable[..., Awaitable[ConfigEntry]],
+    freezer: FrozenDateTimeFactory,
+    connection_end: BaseException | None,
+    expected: str,
+) -> None:
+    """Drop the burner state after a websocket failure, which can hide its shutdown."""
+    monkeypatch.setattr("custom_components.ha_carrier.compute_backoff_delay", lambda *_: 0)
+    await setup_integration()
+    burner = await _start_burner(hass, carrier_api)
+
+    carrier_api.api_websocket.connection_ends.put_nowait(connection_end)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert carrier_api.api_websocket.listener_calls == 2
+    # The refresh the websocket loop requests is debounced.
+    freezer.tick(timedelta(seconds=REQUEST_REFRESH_DEFAULT_COOLDOWN + 1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    assert ("load_data", {}) in carrier_api.calls
+    state = hass.states.get(burner)
+    assert state is not None
+    assert state.state == expected

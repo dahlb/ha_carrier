@@ -36,6 +36,7 @@ class FakeCarrierWebsocket:
         self.listener_errors: list[BaseException] = []
         self.listener_calls = 0
         self.listener_returns = 0
+        self.connection_ends: asyncio.Queue[BaseException | None] = asyncio.Queue()
 
     def callback_add(self, callback: Callable[[str], Any]) -> None:
         """Store a websocket callback registered by the coordinator.
@@ -46,14 +47,19 @@ class FakeCarrierWebsocket:
         self.callbacks.append(callback)
 
     async def listener(self) -> None:
-        """Raise queued errors, return early when asked, else block until cancelled."""
+        """Raise queued errors, return early when asked, else block until the connection ends.
+
+        Put an error in ``connection_ends`` to fail an open connection, or None
+        to close it normally.
+        """
         self.listener_calls += 1
         if self.listener_errors:
             raise self.listener_errors.pop(0)
         if self.listener_returns:
             self.listener_returns -= 1
             return
-        await asyncio.Event().wait()
+        if (error := await self.connection_ends.get()) is not None:
+            raise error
 
 
 class FakeCarrierApiConnection:
