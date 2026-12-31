@@ -71,6 +71,7 @@ WEBSOCKET_READING_MAX_AGE = timedelta(minutes=WEBSOCKET_READING_MAX_AGE_MINUTES)
 
 # Raw status objects that hold the indoor and outdoor unit readings.
 UNIT_KEYS: tuple[str, ...] = ("idu", "odu")
+# Receive time of a unit reading that no websocket message has carried.
 NEVER_RECEIVED = datetime.min.replace(tzinfo=UTC)
 
 REFRESH_RETRY_POLICY = RetryPolicy(
@@ -880,9 +881,8 @@ class CarrierDataUpdateCoordinator(DataUpdateCoordinator[SystemSnapshots]):
 
         The failed websocket may have missed the message saying a burner shut
         off, so those readings can't be trusted until a new message carries
-        them. Carrier closing the websocket normally is not a failure: it
-        reconnects right away, and dropping the readings then would make their
-        entities unavailable at every routine close.
+        them. A normal close is not a failure: the websocket reconnects right
+        away, so the readings are kept and their entities stay available.
         """
         self._unit_readings_received.clear()
         await self.async_request_full_refresh()

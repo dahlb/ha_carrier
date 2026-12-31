@@ -428,7 +428,7 @@ async def test_burner_stays_available_across_a_scheduled_full_refresh(
     [
         pytest.param(CarrierApiWebsocketError("lost"), "unavailable", id="connection-failed"),
         pytest.param(KeyError("id"), "unavailable", id="data-error"),
-        # Carrier closing the websocket is routine, and it reconnects right away.
+        # After a normal close the websocket reconnects right away.
         pytest.param(None, "on", id="closed-normally"),
     ],
 )

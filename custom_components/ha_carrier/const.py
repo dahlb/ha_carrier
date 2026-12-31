@@ -101,8 +101,8 @@ UNAUTHORIZED_RETRY_INTERVALS_MINUTES: tuple[int, ...] = (5, 25)
 # so retrying every minute only extends the rate-limit window (issue #502).
 RATE_LIMIT_RETRY_INTERVAL_MINUTES: int = 5
 # A full refresh keeps unit readings that Carrier sends only over the websocket (the gas
-# valve and inducer speed, for example) when a message carried them this recently. Gaps of
-# 12 minutes between those messages are normal; older readings may be out of date (issue #551).
+# valve and inducer speed, for example) when a message carried them this recently. Those
+# messages have been seen 12 minutes apart; older readings may be out of date (issue #551).
 WEBSOCKET_READING_MAX_AGE_MINUTES: int = 30
 
 # Config flow error keys
