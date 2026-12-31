@@ -21,5 +21,5 @@
   "requirements": [
     "carrier-api==3.18.1"
   ],
-  "version": "3.7.5"
+  "version": "3.7.6"
 }
